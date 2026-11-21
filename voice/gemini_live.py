@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import time
 import logging
 import os
 import re
@@ -20,7 +21,41 @@ from voice.base import Out, VoiceProvider
 
 log = logging.getLogger("session")
 
-FALLBACK_MODEL = "gemini-2.5-flash-native-audio-preview-09-2025"
+# Gemini Live is served under v1beta. google-genai 3.x defaults to v1, where the Live
+# websocket URL does not exist and the server answers HTTP 404.
+LIVE_API_VERSION = "v1beta"
+
+# Live models are not returned by models.list() for AI Studio keys, so FRIDAY keeps a short
+# ordered list of known ones and moves to the next if one is gone (404) or out of quota.
+KNOWN_LIVE_MODELS = [
+    "gemini-2.5-flash-native-audio-preview-09-2025",  # native audio: most natural voice
+    "gemini-3.1-flash-live-preview",
+]
+FALLBACK_MODEL = KNOWN_LIVE_MODELS[0]
+
+
+def make_client(api_key: str) -> genai.Client:
+    return genai.Client(api_key=api_key, http_options=types.HttpOptions(api_version=LIVE_API_VERSION))
+
+
+def classify_error(exc: BaseException) -> str:
+    """'not_found', 'quota', 'auth' or 'other', from a Live connect/receive failure."""
+    text = f"{type(exc).__name__} {exc}".lower()
+    if "http 404" in text or "not found" in text or "is not supported" in text:
+        return "not_found"
+    if "quota" in text or "resource_exhausted" in text or "rate limit" in text or "http 429" in text:
+        return "quota"
+    if "api key not valid" in text or "api_key_invalid" in text or "http 401" in text or "http 403" in text or "permission" in text:
+        return "auth"
+    return "other"
+
+
+def friendly_error(kind: str, model: str, exc: BaseException) -> str:
+    return {
+        "not_found": f"Gemini doesn't offer the model {model} any more. Pick another under FRIDAY Control → Voice → Model.",
+        "quota": "Gemini's free-tier limit for this key is used up for now. It resets later, or use a key from a different Google project.",
+        "auth": "Gemini didn't accept the API key. Check it under FRIDAY Control → Voice.",
+    }.get(kind, f"Gemini connection problem: {exc}")
 THINK_DELAY = 0.9  # seconds of silence after user transcription before showing "thinking"
 
 
@@ -34,26 +69,61 @@ def _model_sort_key(name: str) -> tuple[float, int, int, int]:
 
 
 def pick_native_audio_model(names: list[str]) -> str | None:
-    cands = [n.removeprefix("models/") for n in names if "native-audio" in n]
+    cands = [n.removeprefix("models/") for n in names if "native-audio" in n or "-live" in n]
     return max(cands, key=_model_sort_key) if cands else None
 
 
+# Remembered for the life of the server so each new conversation starts on a model that works:
+# the last model that connected, models that are gone (404) and models out of quota (for a while).
+_good_model: str | None = None
+_bad_until: dict[str, float] = {}
+_listed: tuple[float, list[str]] | None = None
+QUOTA_BACKOFF_S = 15 * 60
+
+
+def mark_model(model: str, kind: str) -> None:
+    global _good_model
+    if kind == "ok":
+        _good_model = model
+        _bad_until.pop(model, None)
+    elif kind == "not_found":
+        _bad_until[model] = float("inf")
+    elif kind == "quota":
+        _bad_until[model] = time.monotonic() + QUOTA_BACKOFF_S
+    if kind != "ok" and _good_model == model:
+        _good_model = None
+
+
+def model_usable(model: str) -> bool:
+    return _bad_until.get(model, 0.0) <= time.monotonic()
+
+
+def auto_candidates(listed: list[str]) -> list[str]:
+    """Newest listed Live models first, then the known ones, skipping any marked bad."""
+    found = sorted({n.removeprefix("models/") for n in listed if "native-audio" in n or "-live" in n}, key=_model_sort_key, reverse=True)
+    return [m for m in dict.fromkeys([*found, *KNOWN_LIVE_MODELS]) if model_usable(m)] or [FALLBACK_MODEL]
+
+
 async def resolve_model(client: genai.Client) -> str:
+    global _listed
     env = os.environ.get("GEMINI_LIVE_MODEL", "").strip()
     if env:
         return env
+    if _good_model and model_usable(_good_model):
+        return _good_model
+    if _listed and time.monotonic() - _listed[0] < 600:
+        return auto_candidates(_listed[1])[0]
     try:
         names: list[str] = []
         async for m in await client.aio.models.list():
             actions = m.supported_actions or []
             if m.name and (not actions or "bidiGenerateContent" in actions):
                 names.append(m.name)
-        picked = pick_native_audio_model(names)
-        if picked:
-            return picked
+        _listed = (time.monotonic(), names)
+        return auto_candidates(names)[0]
     except Exception as exc:  # noqa: BLE001
         log.warning("model listing failed (%s); using fallback", exc)
-    return FALLBACK_MODEL
+    return auto_candidates([])[0]
 
 
 class GeminiLiveProvider(VoiceProvider):
@@ -65,7 +135,10 @@ class GeminiLiveProvider(VoiceProvider):
         if model is None and st.get("model") not in (None, "", "auto"):
             model = st["model"]
         self.model = model
-        self.client = genai.Client(api_key=api_key)
+        self._pinned = model is not None  # chosen by the user: report problems instead of switching models
+        self._tried: set[str] = set()
+        self._pending_texts: list[str] = []
+        self.client = make_client(api_key)
         self._q: asyncio.Queue[Out | None] = asyncio.Queue()
         self._session: Any = None
         self._handle: str | None = None
@@ -157,10 +230,22 @@ class GeminiLiveProvider(VoiceProvider):
         except Exception as exc:  # noqa: BLE001
             log.debug("send_audio failed: %s", exc)
 
+    async def _flush_pending(self) -> None:
+        pending, self._pending_texts = self._pending_texts, []
+        for text in pending:  # already shown to the user when it was queued
+            try:
+                await self._session.send_realtime_input(text=text)
+            except Exception as exc:  # noqa: BLE001
+                self._emit(protocol.error(f"send failed: {exc}"))
+
     async def send_text(self, text: str) -> None:
         s = self._session
         if s is None:
-            self._emit(protocol.error("Not connected to Gemini yet."))
+            # Still connecting (or switching model): hold it and send as soon as the session is up.
+            if len(self._pending_texts) < 5:
+                self._pending_texts.append(text)
+            self._emit(protocol.transcript("user", text, True))
+            self._set_state("thinking")
             return
         self._dropping = False
         self._user_text = ""
@@ -205,10 +290,13 @@ class GeminiLiveProvider(VoiceProvider):
                 async with self.client.aio.live.connect(model=self.model, config=self.build_config()) as session:
                     log.info("connected (resume=%s)", bool(self._handle))
                     self._session = session
+                    await self._flush_pending()
                     while not self._closed:
                         n = 0
                         async for msg in session.receive():
                             n += 1
+                            if not got_message:
+                                mark_model(self.model, "ok")
                             got_message = True
                             failures = 0
                             if await self._handle_message(session, msg):
@@ -223,9 +311,19 @@ class GeminiLiveProvider(VoiceProvider):
                 if self._closed:
                     break
                 failures += 1
-                log.warning("live session error: %s", exc)
+                kind = classify_error(exc)
+                log.warning("live session error (%s) on %s: %s", kind, self.model, exc)
+                if kind in ("not_found", "quota"):
+                    mark_model(self.model, kind)
+                if kind in ("not_found", "quota") and not self._pinned and not got_message:
+                    self._tried.add(self.model)
+                    nxt = next((m for m in auto_candidates(_listed[1] if _listed else []) if m not in self._tried), None)
+                    if nxt:
+                        log.info("switching model %s -> %s", self.model, nxt)
+                        self.model, self._handle, failures = nxt, None, 0
+                        continue
                 if failures in (1, 5):
-                    self._emit(protocol.error(f"Gemini connection problem: {exc}"))
+                    self._emit(protocol.error(friendly_error(kind, self.model, exc)))
             finally:
                 self._session = None
             if self._closed:

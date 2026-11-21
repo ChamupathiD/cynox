@@ -558,7 +558,7 @@ class Api:
         def fetch() -> list[str]:
             from google import genai
 
-            client = genai.Client(api_key=key)
+            client = genai.Client(api_key=key, http_options=genai.types.HttpOptions(api_version="v1beta"))
             return sorted(
                 m.name.removeprefix("models/") for m in client.models.list() if "native-audio" in (m.name or "")
             )
@@ -570,9 +570,11 @@ class Api:
             found = []
         finally:
             ex.shutdown(wait=False)
-        result = ["auto", *found]
-        if found:
-            self._models_cache = (time.time(), result)
+        # Live models usually aren't listed for AI Studio keys, so always offer the known ones.
+        from voice.gemini_live import KNOWN_LIVE_MODELS
+
+        result = ["auto", *dict.fromkeys([*KNOWN_LIVE_MODELS, *found])]
+        self._models_cache = (time.time(), result)
         return result
 
     @api_safe
@@ -591,7 +593,7 @@ class Api:
                 from google import genai
                 from google.genai import types
 
-                client = genai.Client(api_key=key)
+                client = genai.Client(api_key=key, http_options=genai.types.HttpOptions(api_version="v1beta"))
                 names = [m.name.removeprefix("models/") for m in client.models.list() if (m.name or "").endswith("-tts") or "-tts" in (m.name or "")]
                 model = "gemini-2.5-flash-preview-tts" if not names or "gemini-2.5-flash-preview-tts" in names else sorted(names)[-1]
                 resp = client.models.generate_content(
