@@ -26,6 +26,9 @@ DEFAULTS: dict[str, Any] = {
     "voice": "Kore",
     "model": "auto",
     "idle_back_secs": 15,
+    "languages": ["en-US"],
+    "english_only": True,
+    "end_silence_ms": 700,
     "briefing_autoplay": True,
     "briefing_earliest": "06:30",
     "start_at_login": False,
@@ -42,6 +45,7 @@ ENUMS: dict[str, tuple[str, ...]] = {
     "reply_length": ("short", "normal", "detailed"),
     "theme": ("night", "blush", "auto"),
 }
+_LANG = re.compile(r"^[a-z]{2,3}-[A-Z]{2}$")
 _HHMM = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
 
 
@@ -104,10 +108,18 @@ def _validate(patch: dict[str, Any]) -> dict[str, Any]:
             if isinstance(v, bool) or not isinstance(v, (int, float)) or not 5 <= v <= 300:
                 raise SettingsError("idle_back_secs must be a number from 5 to 300")
             v = int(v)
+        elif k == "languages":
+            if not isinstance(v, list) or not 1 <= len(v) <= 4 or not all(isinstance(x, str) and _LANG.match(x.strip()) for x in v):
+                raise SettingsError("languages must be 1 to 4 codes like en-US")
+            v = list(dict.fromkeys(x.strip() for x in v))
+        elif k == "end_silence_ms":
+            if isinstance(v, bool) or not isinstance(v, (int, float)) or not 300 <= v <= 2000:
+                raise SettingsError("end_silence_ms must be a number from 300 to 2000")
+            v = int(v)
         elif k == "briefing_earliest":
             if not isinstance(v, str) or not _HHMM.match(v):
                 raise SettingsError("briefing_earliest must be HH:MM")
-        elif k in ("nudges", "briefing_autoplay", "start_at_login"):
+        elif k in ("nudges", "briefing_autoplay", "start_at_login", "english_only"):
             if not isinstance(v, bool):
                 raise SettingsError(f"{k} must be true or false")
         elif k in ("tiles", "tools"):

@@ -174,6 +174,9 @@
     </div></div>
     <div><h2>Talking</h2><div class="card group">
       <div class="row"><div class="row-main"><div class="row-title">Push-to-talk shortcut</div><div class="row-sub">In the FRIDAY window</div></div><span class="status">⌥ Space</span></div>
+      <div class="row"><div class="row-main"><div class="row-title">English only</div><div class="row-sub">Friday listens for and answers in English</div></div><button class="switch" data-key="english_only" aria-label="English only"></button></div>
+      <div class="row"><div class="row-main"><div class="row-title">Speech languages</div><div class="row-sub">Codes like en-US, comma separated</div></div><input class="field" id="langInput" maxlength="40" style="min-width:140px;width:140px" /></div>
+      <div class="row"><div class="row-main"><div class="row-title">Wait before replying</div><div class="row-sub">How long a pause means you've finished talking (milliseconds)</div></div><input class="field" data-key="end_silence_ms" type="number" min="300" max="2000" step="50" style="min-width:90px;width:90px" /></div>
       <div class="row"><div class="row-main"><div class="row-title">Back to Today after</div><div class="row-sub">Seconds of quiet before the window settles back</div></div><input class="field" data-key="idle_back_secs" type="number" min="5" max="300" style="min-width:90px;width:90px" /></div>
       <div class="row off"><div class="row-main"><div class="row-title">Wake word "Hey Friday" <span class="badge soon">Soon</span></div><div class="row-sub">Runs on this Mac; nothing is sent until you say it</div></div><button class="switch" disabled aria-label="Wake word"></button></div>
       <div class="row off"><div class="row-main"><div class="row-title">Private mode <span class="badge soon">Soon</span></div><div class="row-sub">Offline voice on this Mac (Whisper + Kokoro), like Cyno</div></div><button class="switch" disabled aria-label="Private mode"></button></div>
@@ -349,6 +352,8 @@ function paintSettings() {
     else if (el.classList.contains('switch')) { el.classList.toggle('on', !!v); el.setAttribute('aria-pressed', String(!!v)); }
     else if (document.activeElement !== el && v != null) el.value = v;
   });
+  const li = $('langInput');
+  if (li) { li.disabled = !!settings.english_only; if (document.activeElement !== li) li.value = (settings.languages || ['en-US']).join(', '); }
   $('nickRow').style.display = settings.call_me === 'nickname' ? '' : 'none';
   applyTheme(settings.theme);
   paintVoiceDesc();
@@ -371,7 +376,10 @@ document.querySelectorAll('input[data-key], textarea[data-key], select[data-key]
   const k = el.dataset.key;
   const commit = () => {
     let v = el.value;
-    if (el.type === 'number') { v = Math.max(5, Math.min(300, parseInt(v, 10) || 15)); el.value = v; }
+    if (el.type === 'number') {
+      const lo = +(el.min || 5), hi = +(el.max || 300);
+      v = Math.max(lo, Math.min(hi, parseInt(v, 10) || (k === 'end_silence_ms' ? 700 : 15))); el.value = v;
+    }
     if (typeof v === 'string' && el.tagName !== 'TEXTAREA') v = v.trim();
     if (k === 'name' && !v) { toast('Friday needs something to call you.', true); paintSettings(); return; }
     if (getPath(settings, k) === v) return;
@@ -380,6 +388,12 @@ document.querySelectorAll('input[data-key], textarea[data-key], select[data-key]
   if (el.tagName === 'SELECT') el.addEventListener('change', commit);
   else if (el.tagName === 'TEXTAREA') el.addEventListener('input', () => { clearTimeout(saveTimers[k]); saveTimers[k] = setTimeout(commit, 700); });
   else { el.addEventListener('change', commit); el.addEventListener('keydown', (e) => e.key === 'Enter' && el.blur()); }
+});
+
+$('langInput').addEventListener('change', (e) => {
+  const codes = e.target.value.split(',').map((x) => x.trim()).filter(Boolean);
+  if (!codes.length || codes.length > 4 || !codes.every((c) => /^[a-z]{2,3}-[A-Z]{2}$/.test(c))) { toast('Use codes like en-US, up to four.', true); paintSettings(); return; }
+  save('languages', codes);
 });
 
 // ---------- overview ----------

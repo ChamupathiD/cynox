@@ -82,9 +82,13 @@ def test_model_memory_skips_bad_models(monkeypatch):
     monkeypatch.setattr(g, "_good_model", None)
     monkeypatch.setattr(g, "_bad_until", {})
     listed = ["models/gemini-3.8-live", "models/gemini-2.5-flash"]
-    assert g.auto_candidates(listed)[0] == "gemini-3.8-live"
+    assert g.auto_candidates(listed) == [*g.KNOWN_LIVE_MODELS, "gemini-3.8-live"]
+    g.mark_model(g.KNOWN_LIVE_MODELS[0], "quota")
+    assert g.auto_candidates(listed)[0] == g.KNOWN_LIVE_MODELS[1]
     g.mark_model("gemini-3.8-live", "quota")
-    assert g.auto_candidates(listed)[0] == g.KNOWN_LIVE_MODELS[0]
+    g.mark_model(g.KNOWN_LIVE_MODELS[1], "quota")
+    assert g.auto_candidates(listed) == [g.FALLBACK_MODEL]
+    g._bad_until.clear()
     g.mark_model(g.KNOWN_LIVE_MODELS[0], "ok")
     assert g._good_model == g.KNOWN_LIVE_MODELS[0]
 
@@ -105,3 +109,79 @@ def test_text_before_connect_is_queued_not_dropped():
     p._session = S()
     asyncio.run(p._flush_pending())
     assert sent == ["What's the time?"] and p._pending_texts == []
+
+
+def test_build_config_language_and_silence(monkeypatch, tmp_path):
+    from core import settings as sm
+    from voice import gemini_live as g
+
+    monkeypatch.setenv("FRIDAY_DATA_DIR", str(tmp_path))
+    cfg = g.GeminiLiveProvider("x" * 39).build_config()
+    assert cfg.input_audio_transcription.language_codes == ["en-US"]
+    assert "Friday" in cfg.input_audio_transcription.adaptation_phrases
+    assert cfg.speech_config.language_code == "en-US"
+    assert cfg.realtime_input_config.automatic_activity_detection.silence_duration_ms == 700
+    sm.save_settings({"english_only": False, "languages": ["en-US", "si-LK"], "end_silence_ms": 1200})
+    cfg = g.GeminiLiveProvider("x" * 39).build_config()
+    assert cfg.speech_config.language_code is None
+    assert cfg.input_audio_transcription.language_codes == ["en-US", "si-LK"]
+    assert cfg.realtime_input_config.automatic_activity_detection.silence_duration_ms == 1200
+
+
+def test_persona_english_line(monkeypatch, tmp_path):
+    from core.persona import system_prompt
+    from core.settings import DEFAULTS
+
+    assert "Always reply in English" in system_prompt({**DEFAULTS, "english_only": True})
+    assert "Always reply in English" not in system_prompt({**DEFAULTS, "english_only": False})
+
+
+def test_settings_validation_languages_and_silence(monkeypatch, tmp_path):
+    import pytest
+    from core import settings as sm
+
+    monkeypatch.setenv("FRIDAY_DATA_DIR", str(tmp_path))
+    assert sm.save_settings({"languages": ["en-GB"], "end_silence_ms": 900})["languages"] == ["en-GB"]
+    for bad in ({"languages": []}, {"languages": ["english"]}, {"languages": ["en-US"] * 5}, {"languages": "en-US"},
+                {"end_silence_ms": 100}, {"end_silence_ms": 5000}, {"end_silence_ms": True}, {"english_only": "yes"}):
+        with pytest.raises(sm.SettingsError):
+            sm.save_settings(bad)
+
+
+def test_language_code_rejection_retries_once_without_it(monkeypatch, tmp_path):
+    import asyncio
+    from voice import gemini_live as g
+
+    monkeypatch.setenv("FRIDAY_DATA_DIR", str(tmp_path))
+    p = g.GeminiLiveProvider("x" * 39, model=g.KNOWN_LIVE_MODELS[0])
+    seen = []
+
+    class Boom:
+        async def __aenter__(self):
+            if len(seen) >= 2:
+                p._closed = True
+            raise Exception("1007 Unsupported language code for this model")
+
+        async def __aexit__(self, *a):
+            return False
+
+    def connect(model, config):
+        seen.append(config.speech_config.language_code)
+        return Boom()
+
+    monkeypatch.setattr(p.client.aio.live, "connect", connect)
+    asyncio.run(asyncio.wait_for(p._run(), 5))
+    assert seen[0] == "en-US" and seen[1] is None
+
+
+def test_models_that_reject_setup_are_skipped(monkeypatch):
+    from voice import gemini_live as g
+
+    monkeypatch.setattr(g, "_good_model", None)
+    monkeypatch.setattr(g, "_bad_until", {})
+    err = Exception("1007 None. Thinking level must be specified for this model.")
+    assert g.classify_error(err) == "unusable"
+    listed = ["models/gemini-3.8-live-extended-thinking", "models/gemini-3.8-live"]
+    assert "gemini-3.8-live-extended-thinking" not in g.auto_candidates(listed)
+    g.mark_model("gemini-3.8-live", "unusable")
+    assert "gemini-3.8-live" not in g.auto_candidates(listed)

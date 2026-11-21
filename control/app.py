@@ -73,6 +73,9 @@ DEFAULTS: dict[str, Any] = {
     "voice": "Kore",
     "model": "auto",
     "idle_back_secs": 45,
+    "languages": ["en-US"],
+    "english_only": True,
+    "end_silence_ms": 700,
     "briefing_autoplay": True,
     "briefing_earliest": "05:00",
     "start_at_login": False,
@@ -510,6 +513,20 @@ class Api:
         raw = self._read_raw_settings()
         before = deep_merge(DEFAULTS, raw)
         patch = dict(partial)
+        if "languages" in patch:
+            langs = patch["languages"]
+            if not isinstance(langs, list) or not 1 <= len(langs) <= 4 or not all(
+                isinstance(x, str) and re.match(r"^[a-z]{2,3}-[A-Z]{2}$", x.strip()) for x in langs
+            ):
+                return {"ok": False, "error": "Languages must be 1 to 4 codes like en-US."}
+            patch["languages"] = [x.strip() for x in langs]
+        if "end_silence_ms" in patch:
+            v = patch["end_silence_ms"]
+            if isinstance(v, bool) or not isinstance(v, (int, float)) or not 300 <= v <= 2000:
+                return {"ok": False, "error": "Wait time must be between 300 and 2000 ms."}
+            patch["end_silence_ms"] = int(v)
+        if "english_only" in patch and not isinstance(patch["english_only"], bool):
+            return {"ok": False, "error": "English only must be on or off."}
         if "city" in patch and str(patch["city"]).strip() != str(before.get("city", "")).strip():
             patch["latitude"] = patch["longitude"] = patch["timezone"] = None
         merged = deep_merge(raw, patch)
@@ -518,7 +535,7 @@ class Api:
             set_login_item(bool(after["start_at_login"]))
         self._settings_path().write_text(json.dumps(merged, indent=2), encoding="utf-8")
         running = self._child_alive() or self._fetch_stats() is not None
-        changed = before.get("voice") != after.get("voice") or before.get("model") != after.get("model")
+        changed = before.get("voice") != after.get("voice") or before.get("model") != after.get("model") or any(before.get(k) != after.get(k) for k in ("languages", "english_only", "end_silence_ms"))
         return {"settings": after, "restart_needed": bool(running and changed)}
 
     # -- API key --

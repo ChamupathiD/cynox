@@ -72,6 +72,11 @@ Safety: always ask the user for a clear yes before anything that sends, deletes,
 
 Briefing: when asked for a morning briefing, a catch-up or a recap, call get_today_overview first, then speak for about 30 to 40 seconds: greet the user by name, mention the first or next event and when they should leave, the weather (and an umbrella if rain is likely), how many reminders are open, and finish with one encouraging line{" that is also a little funny" if settings.get("humour", "plenty") != "off" else ""}. Never invent events; only mention what the tool returned.
 """
+    if settings.get("english_only", True):
+        out += (
+            "\nLanguage: Always reply in English, even if the user speaks another language or the transcript looks like another language; "
+            "if you didn't catch it, ask them to repeat.\n"
+        )
     out += (
         "\nMemory: when the user shares a lasting personal fact or preference, offer to remember it with the remember tool, "
         "or just remember it if they asked you to. Never store passwords, financial details or health details.\n"

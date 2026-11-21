@@ -1,11 +1,14 @@
 // FRIDAY browser audio + socket layer. ES module, no dependencies.
-// Mic: getUserMedia -> AudioWorklet -> 16 kHz PCM16 chunks (~40 ms).
+// Mic: getUserMedia -> 16 kHz AudioContext (browser resampler) -> AudioWorklet -> PCM16 chunks (~40 ms).
 // Playback: gapless queue of 24 kHz PCM16 chunks.
 
 const IN_RATE = 16000;
 const OUT_RATE = 24000;
 const CHUNK_MS = 40;
 
+// Mic worklet. When the context already runs at the target rate (ratio 1) it only packs PCM16 chunks.
+// Otherwise it low-passes with a Blackman-windowed sinc FIR (cutoff ~7.2 kHz, 48 taps) while resampling,
+// so frequencies above the new Nyquist (8 kHz) do not alias into the speech band.
 const WORKLET_SRC = `
 class MicProcessor extends AudioWorkletProcessor {
   constructor(options) {
@@ -15,40 +18,84 @@ class MicProcessor extends AudioWorkletProcessor {
     this.chunk = Math.round(o.targetRate * o.chunkMs / 1000);
     this.buf = new Float32Array(this.chunk);
     this.n = 0;
-    this.pos = 0;      // fractional read position into current input block (carry-over)
-    this.last = 0;
+    this.half = 24;                         // 48 taps
+    this.fc = Math.min(0.5, o.cutoffHz / sampleRate);  // cycles per input sample
+    this.tail = new Float32Array(this.half);
+    this.c = this.half;                     // next output centre, in tail+block coordinates
+  }
+  emit(v) {
+    this.buf[this.n++] = v;
+    if (this.n === this.chunk) {
+      const out = new Int16Array(this.chunk);
+      for (let k = 0; k < this.chunk; k++) {
+        const s = Math.max(-1, Math.min(1, this.buf[k]));
+        out[k] = s < 0 ? s * 32768 : s * 32767;
+      }
+      this.port.postMessage(out.buffer, [out.buffer]);
+      this.n = 0;
+    }
   }
   process(inputs) {
     const ch = inputs[0] && inputs[0][0];
     if (!ch) return true;
-    // linear-interpolation resample with simple box averaging when downsampling
-    while (this.pos < ch.length) {
-      const i = Math.floor(this.pos);
-      const f = this.pos - i;
-      const a = i === 0 && f === 0 ? ch[0] : ch[i];
-      const b = i + 1 < ch.length ? ch[i + 1] : ch[i];
-      this.buf[this.n++] = a + (b - a) * f;
-      this.pos += this.ratio;
-      if (this.n === this.chunk) {
-        const out = new Int16Array(this.chunk);
-        for (let k = 0; k < this.chunk; k++) {
-          const s = Math.max(-1, Math.min(1, this.buf[k]));
-          out[k] = s < 0 ? s * 32768 : s * 32767;
-        }
-        this.port.postMessage(out.buffer, [out.buffer]);
-        this.n = 0;
-      }
+    if (this.ratio === 1) {
+      for (let i = 0; i < ch.length; i++) this.emit(ch[i]);
+      return true;
     }
-    this.pos -= ch.length;
+    const half = this.half, fc = this.fc, x = new Float32Array(this.tail.length + ch.length);
+    x.set(this.tail); x.set(ch, this.tail.length);
+    while (this.c + half < x.length) {
+      const c0 = Math.floor(this.c);
+      let acc = 0, wsum = 0;
+      for (let k = c0 - half + 1; k <= c0 + half; k++) {
+        const d = k - this.c;
+        const u = 2 * fc * d;
+        const sinc = Math.abs(u) < 1e-9 ? 1 : Math.sin(Math.PI * u) / (Math.PI * u);
+        const t = Math.PI * d / half;
+        const w = 0.42 + 0.5 * Math.cos(t) + 0.08 * Math.cos(2 * t);   // Blackman, centred
+        const h = sinc * w;
+        acc += h * x[k];
+        wsum += h;
+      }
+      this.emit(acc / wsum);
+      this.c += this.ratio;
+    }
+    const drop = Math.max(0, Math.floor(this.c) - half);
+    this.tail = x.slice(drop);
+    this.c -= drop;
     return true;
   }
 }
 registerProcessor('friday-mic', MicProcessor);
 `;
 
+async function addMicWorklet(ctx) {
+  const blob = new Blob([WORKLET_SRC], { type: 'application/javascript' });
+  const url = URL.createObjectURL(blob);
+  try {
+    await ctx.audioWorklet.addModule(url);
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
+function chunkRms(int16) {
+  let sum = 0;
+  for (let i = 0; i < int16.length; i++) { const v = int16[i] / 32768; sum += v * v; }
+  return Math.sqrt(sum / (int16.length || 1));
+}
+
 export class FridayAudio {
-  constructor({ onChunk = null } = {}) {
+  /**
+   * bargeIn: while FRIDAY is speaking, forward mic audio only if it is clearly louder than her own
+   * output (or the talk button was just pressed). false = drop all mic audio while she speaks.
+   */
+  constructor({ onChunk = null, bargeIn = true } = {}) {
     this.onChunk = onChunk;
+    this.bargeIn = bargeIn;
+    this.micCtx = null;
+    this.outEl = null;
+    this._talkAt = 0;
     this.ctx = null;
     this.stream = null;
     this.micNode = null;
@@ -79,22 +126,44 @@ export class FridayAudio {
     this.outputAnalyser.smoothingTimeConstant = 0.6;
     this.outGain = this.ctx.createGain();
     this.outGain.connect(this.outputAnalyser);
-    this.outputAnalyser.connect(this.ctx.destination);
+    this._routeOutput();
     this._inBuf = new Float32Array(this.inputAnalyser.fftSize);
     this._outBuf = new Float32Array(this.outputAnalyser.fftSize);
-    const blob = new Blob([WORKLET_SRC], { type: 'application/javascript' });
-    const url = URL.createObjectURL(blob);
-    try {
-      await this.ctx.audioWorklet.addModule(url);
-    } finally {
-      URL.revokeObjectURL(url);
-    }
+    await addMicWorklet(this.ctx);
     const tick = () => {
       this._inLevel = this._smooth(this._inLevel, this.inputAnalyser, this._inBuf);
       this._outLevel = this._smooth(this._outLevel, this.outputAnalyser, this._outBuf);
       this._raf = requestAnimationFrame(tick);
     };
     tick();
+  }
+
+  // Chrome's echo canceller reliably references audio played through a media element, not raw Web Audio
+  // output, so send playback through a MediaStream into a hidden <audio>. Falls back to ctx.destination.
+  _routeOutput() {
+    try {
+      const dest = this.ctx.createMediaStreamDestination();
+      const el = document.createElement('audio');
+      el.autoplay = true;
+      el.playsInline = true;
+      el.hidden = true;
+      el.srcObject = dest.stream;
+      document.body.appendChild(el);
+      this.outputAnalyser.connect(dest);
+      this.outEl = el;
+      this._kickOutEl();
+    } catch {
+      this.outEl = null;
+      this.outputAnalyser.connect(this.ctx.destination);
+    }
+  }
+
+  _kickOutEl() {
+    if (!this.outEl || !this.outEl.paused) return;
+    try {
+      const p = this.outEl.play();
+      if (p && p.catch) p.catch(() => {});   // NotAllowedError before the first gesture; retried on play()/startMic()
+    } catch {}
   }
 
   _smooth(prev, analyser, buf) {
@@ -114,22 +183,59 @@ export class FridayAudio {
   async startMic() {
     if (this.micOn) return;
     await this._ensureContext();
+    this._kickOutEl();
+    this._talkAt = performance.now();
     this.stream = await navigator.mediaDevices.getUserMedia({
       audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 },
     });
-    const src = this.ctx.createMediaStreamSource(this.stream);
-    this.micNode = new AudioWorkletNode(this.ctx, 'friday-mic', {
+    // Preferred: a 16 kHz context, so the browser's own (low-passing) resampler does 48k -> 16k.
+    let ctx = null, src = null;
+    try {
+      ctx = new (window.AudioContext || window.webkitAudioContext)({ sampleRate: IN_RATE, latencyHint: 'interactive' });
+      if (ctx.sampleRate !== IN_RATE) throw new Error('rate not honoured');
+      src = ctx.createMediaStreamSource(this.stream);
+      await addMicWorklet(ctx);
+      this.micCtx = ctx;
+    } catch {
+      if (ctx) { try { await ctx.close(); } catch {} }
+      ctx = null; src = null; this.micCtx = null;
+    }
+    if (!ctx) {  // fallback: shared context + FIR low-pass inside the worklet
+      ctx = this.ctx;
+      src = ctx.createMediaStreamSource(this.stream);
+    } else if (ctx.state === 'suspended') {
+      await ctx.resume();
+    }
+    this.inputAnalyser = ctx.createAnalyser();
+    this.inputAnalyser.fftSize = 1024;
+    this.inputAnalyser.smoothingTimeConstant = 0.6;
+    this._inBuf = new Float32Array(this.inputAnalyser.fftSize);
+    this.micNode = new AudioWorkletNode(ctx, 'friday-mic', {
       numberOfInputs: 1,
       numberOfOutputs: 0,
-      processorOptions: { targetRate: IN_RATE, chunkMs: CHUNK_MS },
+      processorOptions: { targetRate: IN_RATE, chunkMs: CHUNK_MS, cutoffHz: 7200 },
     });
-    this.micNode.port.onmessage = (e) => {
-      if (this.onChunk) this.onChunk(e.data);
-    };
+    this.micNode.port.onmessage = (e) => this._onMicChunk(e.data);
     src.connect(this.inputAnalyser);
     src.connect(this.micNode);
     this._micSrc = src;
     this.micOn = true;
+  }
+
+  /** Mark an explicit talk-button press: lets the next 1.5 s of mic audio through even while FRIDAY speaks. */
+  noteTalk() { this._talkAt = performance.now(); }
+
+  _onMicChunk(buf) {
+    if (!this.onChunk) return;
+    if (this.playing) {
+      if (!this.bargeIn) return;
+      if (performance.now() - this._talkAt > 1500) {
+        const inRms = chunkRms(new Int16Array(buf));
+        const outRms = this._outLevel / 4;   // _outLevel is rms * 4, clamped to 1
+        if (inRms <= Math.max(0.02, outRms * 0.6)) return;
+      }
+    }
+    this.onChunk(buf);
   }
 
   stopMic() {
@@ -140,12 +246,20 @@ export class FridayAudio {
     this.stream = null;
     this.micNode = null;
     this._micSrc = null;
+    if (this.micCtx) { try { this.micCtx.close(); } catch {} this.micCtx = null; }
     this.micOn = false;
+    if (this.ctx) {  // keep the level meter on the main context
+      this.inputAnalyser = this.ctx.createAnalyser();
+      this.inputAnalyser.fftSize = 1024;
+      this.inputAnalyser.smoothingTimeConstant = 0.6;
+      this._inBuf = new Float32Array(this.inputAnalyser.fftSize);
+    }
   }
 
   /** Queue a chunk of 24 kHz PCM16 LE mono audio for gapless playback. */
   async play(arrayBuffer) {
     await this._ensureContext();
+    this._kickOutEl();
     const pcm = new Int16Array(arrayBuffer, 0, arrayBuffer.byteLength >> 1);
     if (!pcm.length) return;
     const buf = this.ctx.createBuffer(1, pcm.length, OUT_RATE);
@@ -180,6 +294,7 @@ export class FridayAudio {
     this.stopMic();
     this.stop();
     if (this._raf) cancelAnimationFrame(this._raf);
+    if (this.outEl) { try { this.outEl.pause(); this.outEl.srcObject = null; this.outEl.remove(); } catch {} this.outEl = null; }
     if (this.ctx) await this.ctx.close();
     this.ctx = null;
   }

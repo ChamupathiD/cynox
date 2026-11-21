@@ -27,9 +27,11 @@ LIVE_API_VERSION = "v1beta"
 
 # Live models are not returned by models.list() for AI Studio keys, so FRIDAY keeps a short
 # ordered list of known ones and moves to the next if one is gone (404) or out of quota.
+# Order matters: Cyno measured gemini-3.1-flash-live-preview speaking 6/6 answers fully, while the 2.5
+# native-audio model and 3.8-live dropped the audio on about half. Known models go first, in this order.
 KNOWN_LIVE_MODELS = [
-    "gemini-2.5-flash-native-audio-preview-09-2025",  # native audio: most natural voice
     "gemini-3.1-flash-live-preview",
+    "gemini-2.5-flash-native-audio-preview-09-2025",
 ]
 FALLBACK_MODEL = KNOWN_LIVE_MODELS[0]
 
@@ -39,8 +41,12 @@ def make_client(api_key: str) -> genai.Client:
 
 
 def classify_error(exc: BaseException) -> str:
-    """'not_found', 'quota', 'auth' or 'other', from a Live connect/receive failure."""
+    """'not_found', 'quota', 'auth', 'unusable' or 'other', from a Live connect/receive failure."""
     text = f"{type(exc).__name__} {exc}".lower()
+    if is_language_code_error(exc):
+        return "other"  # handled by the language_code retry in _run
+    if "1007" in text or "must be specified" in text or "invalid argument" in text:
+        return "unusable"  # the model rejects FRIDAY's setup (e.g. extended-thinking models need a thinking level)
     if "http 404" in text or "not found" in text or "is not supported" in text:
         return "not_found"
     if "quota" in text or "resource_exhausted" in text or "rate limit" in text or "http 429" in text:
@@ -53,6 +59,7 @@ def classify_error(exc: BaseException) -> str:
 def friendly_error(kind: str, model: str, exc: BaseException) -> str:
     return {
         "not_found": f"Gemini doesn't offer the model {model} any more. Pick another under FRIDAY Control → Voice → Model.",
+        "unusable": f"The model {model} needs settings FRIDAY doesn't support. Pick another under FRIDAY Control → Voice → Model.",
         "quota": "Gemini's free-tier limit for this key is used up for now. It resets later, or use a key from a different Google project.",
         "auth": "Gemini didn't accept the API key. Check it under FRIDAY Control → Voice.",
     }.get(kind, f"Gemini connection problem: {exc}")
@@ -86,7 +93,7 @@ def mark_model(model: str, kind: str) -> None:
     if kind == "ok":
         _good_model = model
         _bad_until.pop(model, None)
-    elif kind == "not_found":
+    elif kind in ("not_found", "unusable"):
         _bad_until[model] = float("inf")
     elif kind == "quota":
         _bad_until[model] = time.monotonic() + QUOTA_BACKOFF_S
@@ -99,9 +106,11 @@ def model_usable(model: str) -> bool:
 
 
 def auto_candidates(listed: list[str]) -> list[str]:
-    """Newest listed Live models first, then the known ones, skipping any marked bad."""
-    found = sorted({n.removeprefix("models/") for n in listed if "native-audio" in n or "-live" in n}, key=_model_sort_key, reverse=True)
-    return [m for m in dict.fromkeys([*found, *KNOWN_LIVE_MODELS]) if model_usable(m)] or [FALLBACK_MODEL]
+    """Known-good Live models first (in order), then other listed ones newest-first, skipping any marked bad."""
+    found = sorted({n.removeprefix("models/") for n in listed
+                    if ("native-audio" in n or "-live" in n) and "thinking" not in n},  # thinking variants need extra setup
+                   key=_model_sort_key, reverse=True)
+    return [m for m in dict.fromkeys([*KNOWN_LIVE_MODELS, *found]) if model_usable(m)] or [FALLBACK_MODEL]
 
 
 async def resolve_model(client: genai.Client) -> str:
@@ -126,6 +135,21 @@ async def resolve_model(client: genai.Client) -> str:
     return auto_candidates([])[0]
 
 
+def _adaptation_phrases(st: dict[str, Any]) -> list[str]:
+    """Words the speech recogniser should expect (verified accepted by the Live API on AI Studio keys)."""
+    out = ["Friday", "Cyno", "SDGP"]
+    for k in ("name", "nickname"):
+        v = (st.get(k) or "").strip()
+        if v:
+            out.append(v)
+    return list(dict.fromkeys(out))
+
+
+def is_language_code_error(exc: BaseException) -> bool:
+    t = str(exc).lower()
+    return "language" in t and ("not supported" in t or "invalid" in t or "unsupported" in t)
+
+
 class GeminiLiveProvider(VoiceProvider):
     name = "gemini"
 
@@ -137,6 +161,7 @@ class GeminiLiveProvider(VoiceProvider):
         self.model = model
         self._pinned = model is not None  # chosen by the user: report problems instead of switching models
         self._tried: set[str] = set()
+        self._no_speech_lang = False  # set after the API rejects speech_config.language_code
         self._pending_texts: list[str] = []
         self.client = make_client(api_key)
         self._q: asyncio.Queue[Out | None] = asyncio.Queue()
@@ -158,15 +183,24 @@ class GeminiLiveProvider(VoiceProvider):
         tools = [types.Tool(function_declarations=registry.declarations(st))]
         if st["tools"].get("search", True):
             tools.append(types.Tool(google_search=types.GoogleSearch()))
+        speech = types.SpeechConfig(
+            voice_config=types.VoiceConfig(prebuilt_voice_config=types.PrebuiltVoiceConfig(voice_name=self.voice))
+        )
+        if st.get("english_only", True) and not self._no_speech_lang:
+            speech.language_code = "en-US"
         return types.LiveConnectConfig(
             response_modalities=[types.Modality.AUDIO],
-            speech_config=types.SpeechConfig(
-                voice_config=types.VoiceConfig(
-                    prebuilt_voice_config=types.PrebuiltVoiceConfig(voice_name=self.voice)
+            speech_config=speech,
+            system_instruction=system_prompt(st),
+            input_audio_transcription=types.AudioTranscriptionConfig(
+                language_codes=list(st.get("languages") or ["en-US"]),
+                adaptation_phrases=_adaptation_phrases(st),
+            ),
+            realtime_input_config=types.RealtimeInputConfig(
+                automatic_activity_detection=types.AutomaticActivityDetection(
+                    silence_duration_ms=int(st.get("end_silence_ms", 700))
                 )
             ),
-            system_instruction=system_prompt(st),
-            input_audio_transcription=types.AudioTranscriptionConfig(),
             output_audio_transcription=types.AudioTranscriptionConfig(),
             context_window_compression=types.ContextWindowCompressionConfig(
                 sliding_window=types.SlidingWindow()
@@ -312,10 +346,15 @@ class GeminiLiveProvider(VoiceProvider):
                     break
                 failures += 1
                 kind = classify_error(exc)
+                if not self._no_speech_lang and not got_message and is_language_code_error(exc):
+                    log.warning("speech language_code rejected by %s (%s); retrying without it", self.model, exc)
+                    self._no_speech_lang = True
+                    failures = 0
+                    continue
                 log.warning("live session error (%s) on %s: %s", kind, self.model, exc)
-                if kind in ("not_found", "quota"):
+                if kind in ("not_found", "quota", "unusable"):
                     mark_model(self.model, kind)
-                if kind in ("not_found", "quota") and not self._pinned and not got_message:
+                if kind in ("not_found", "quota", "unusable") and not self._pinned and not got_message:
                     self._tried.add(self.model)
                     nxt = next((m for m in auto_candidates(_listed[1] if _listed else []) if m not in self._tried), None)
                     if nxt:
