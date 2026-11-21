@@ -1,0 +1,513 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="UTF-8" /><meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>FRIDAY Control</title>
+<style>
+  /* Cyno Control's structure, in FRIDAY's pink. Background, surface, text steps, one accent. */
+  :root { --bg:#FBF1F5; --surface:rgba(255,255,255,.74); --text:58,20,48; --accent:#D63F79; --on-accent:#fff;
+    --ink:rgb(var(--text)); --ink-2:rgba(var(--text),.64); --ink-3:rgba(var(--text),.4); --hair:rgba(var(--text),.09); --fill:rgba(var(--text),.05);
+    --shadow:0 1px 2px rgba(58,20,48,.05),0 8px 24px rgba(58,20,48,.07); --radius:14px; --ease:cubic-bezier(.2,.8,.2,1);
+    --font:-apple-system,BlinkMacSystemFont,"SF Pro Text",system-ui,sans-serif; --ok:#2F8F5B; --warn:#B86A00; }
+  :root[data-theme="dark"] { --bg:#16070F; --surface:rgba(44,16,33,.72); --text:255,239,246; --accent:#FF7DB2; --on-accent:#2B0C1F;
+    --hair:rgba(var(--text),.1); --fill:rgba(var(--text),.06); --shadow:0 1px 2px rgba(0,0,0,.3),0 8px 24px rgba(0,0,0,.28); --ok:#7FD8A4; --warn:#FFC861; color-scheme:dark; }
+  * { box-sizing:border-box; margin:0; padding:0; }
+  html,body { height:100%; }
+  body { background:var(--bg); color:var(--ink); font:400 14px/1.45 var(--font); -webkit-font-smoothing:antialiased; display:flex; overflow:hidden; }
+  ::selection { background:rgba(255,125,178,.3); }
+  button,input,select,textarea { font:inherit; color:inherit; }
+  :focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+
+  nav { width:220px; flex:none; padding:22px 12px; display:flex; flex-direction:column; gap:2px; background:var(--surface); backdrop-filter:saturate(180%) blur(24px); border-right:1px solid var(--hair); }
+  .brand { display:flex; flex-direction:column; padding:4px 12px 22px; }
+  .brand b { font-size:13px; letter-spacing:.3em; font-weight:600; }
+  .brand small { color:var(--ink-3); font-size:12px; margin-top:4px; display:flex; align-items:center; gap:6px; }
+  .dot { width:7px; height:7px; border-radius:50%; background:var(--ink-3); display:inline-block; flex:none; }
+  .dot.live { background:var(--accent); box-shadow:0 0 8px var(--accent); } .dot.ok { background:var(--ok); } .dot.warn { background:var(--warn); }
+  .nav-item { appearance:none; border:0; background:transparent; text-align:left; cursor:pointer; padding:8px 12px; border-radius:8px; color:var(--ink-2); display:flex; align-items:center; gap:10px; transition:background .2s var(--ease),color .2s; }
+  .nav-item svg { width:16px; height:16px; fill:none; stroke:currentColor; stroke-width:1.7; stroke-linecap:round; stroke-linejoin:round; flex:none; }
+  .nav-item:hover { background:var(--fill); color:var(--ink); }
+  .nav-item.active { background:var(--fill); color:var(--ink); font-weight:600; } .nav-item.active svg { color:var(--accent); }
+  .nav-foot { margin-top:auto; padding:8px 12px; display:flex; flex-direction:column; gap:8px; }
+  .hint { color:var(--ink-3); font-size:12px; }
+
+  main { flex:1; overflow-y:auto; padding:40px 48px 64px; scrollbar-width:thin; }
+  .page { max-width:760px; margin:0 auto; display:none; flex-direction:column; gap:30px; }
+  .page.active { display:flex; animation:enter .28s var(--ease); }
+  @keyframes enter { from { opacity:0; transform:translateY(8px); } }
+  h1 { font-size:28px; font-weight:600; letter-spacing:-.02em; }
+  .lede { color:var(--ink-2); margin-top:4px; font-size:14px; max-width:60ch; }
+  h2 { font-size:13px; font-weight:600; color:var(--ink-2); margin:0 0 8px 4px; }
+  .card { background:var(--surface); border:1px solid var(--hair); border-radius:var(--radius); box-shadow:var(--shadow); backdrop-filter:blur(20px); }
+
+  .hero { padding:30px; text-align:center; display:flex; flex-direction:column; align-items:center; gap:6px;
+    background:radial-gradient(120% 140% at 50% 0%, rgba(255,125,178,.16), transparent 60%), var(--surface); }
+  .hero-title { font-size:26px; font-weight:600; letter-spacing:-.02em; }
+  .hero-sub { color:var(--ink-2); }
+  .hero-actions { display:flex; gap:10px; margin-top:14px; }
+  .btn { appearance:none; border:1px solid var(--hair); background:var(--fill); padding:7px 14px; border-radius:8px; cursor:pointer; font-weight:500; transition:background .2s,transform .2s var(--ease); white-space:nowrap; }
+  .btn:hover { background:rgba(var(--text),.1); } .btn:active { transform:scale(.97); }
+  .btn.primary { background:var(--accent); border-color:var(--accent); color:var(--on-accent); }
+  .btn.large { padding:10px 20px; font-size:15px; border-radius:10px; }
+  .btn:disabled { opacity:.45; cursor:default; }
+
+  .tiles { display:grid; grid-template-columns:repeat(4,1fr); gap:12px; }
+  .tile { padding:14px 16px; display:flex; flex-direction:column; gap:2px; }
+  .tile-label { font-size:12px; color:var(--ink-2); }
+  .tile-value { font-size:24px; font-weight:600; font-variant-numeric:tabular-nums; letter-spacing:-.01em; }
+  .tile-note { font-size:12px; color:var(--ink-3); }
+
+  .group { padding:0 16px; }
+  .row { display:flex; align-items:center; gap:16px; padding:13px 0; border-top:1px solid var(--hair); min-height:56px; }
+  .row:first-child { border-top:0; }
+  .row-main { flex:1; min-width:0; }
+  .row-title { font-weight:500; display:flex; align-items:center; gap:8px; }
+  .row-sub { color:var(--ink-2); font-size:13px; margin-top:1px; }
+  .status { display:inline-flex; align-items:center; gap:7px; font-size:13px; color:var(--ink-2); white-space:nowrap; }
+  .badge { font-size:11px; font-weight:600; padding:2px 8px; border-radius:999px; background:var(--fill); color:var(--ink-2); border:1px solid var(--hair); letter-spacing:.01em; }
+  .badge.soon { color:var(--accent); border-color:rgba(255,125,178,.35); background:rgba(255,125,178,.08); }
+  .row.off { opacity:.62; }
+
+  .field { height:32px; padding:0 10px; border-radius:8px; border:1px solid var(--hair); background:var(--fill); min-width:200px; }
+  textarea.field { height:auto; min-height:92px; padding:10px; width:100%; resize:vertical; line-height:1.5; }
+  select.field { padding-right:28px; }
+  .seg { display:inline-flex; padding:2px; border-radius:8px; background:var(--fill); border:1px solid var(--hair); }
+  .seg button { appearance:none; border:0; background:transparent; padding:5px 12px; border-radius:6px; cursor:pointer; color:var(--ink-2); font-size:13px; }
+  .seg button.on { background:var(--accent); color:var(--on-accent); font-weight:600; }
+  .switch { width:40px; height:24px; border-radius:12px; background:rgba(var(--text),.18); position:relative; flex:none; border:0; cursor:pointer; transition:background .2s; }
+  .switch::after { content:""; position:absolute; top:2px; left:2px; width:20px; height:20px; border-radius:50%; background:#fff; box-shadow:0 1px 3px rgba(0,0,0,.25); transition:transform .25s var(--ease); }
+  .switch.on { background:var(--accent); } .switch.on::after { transform:translateX(16px); }
+  .switch.locked { opacity:.7; cursor:default; }
+  .convo { padding:16px 18px; display:flex; flex-direction:column; gap:12px; }
+  .say-label { font-size:12px; color:var(--ink-3); } .say { font-size:15px; }
+  .log { font:12px/1.6 ui-monospace,"SF Mono",Menlo,monospace; padding:14px 16px; color:var(--ink-2); max-height:340px; overflow:auto; white-space:pre-wrap; }
+  .actions-list .row-title { font-weight:400; } .ok { color:var(--ok); } .warn { color:var(--warn); }
+  .note { font-size:12px; color:var(--ink-3); margin:8px 4px 0; }
+  .callout { padding:12px 14px; border-radius:10px; background:rgba(255,200,97,.08); border:1px solid rgba(255,200,97,.3); color:var(--ink-2); font-size:13px; margin-top:10px; }
+  .row .field { flex: none; }
+  .toast { position: fixed; left: 50%; bottom: 22px; transform: translateX(-50%) translateY(20px); opacity: 0; pointer-events: none; padding: 9px 16px; border-radius: 999px;
+    background: var(--surface); border: 1px solid var(--hair); box-shadow: var(--shadow); backdrop-filter: blur(20px); font-size: 13px; transition: opacity .25s var(--ease), transform .25s var(--ease); z-index: 50; }
+  .toast.show { opacity: 1; transform: translateX(-50%); }
+  .toast.err { border-color: rgba(255,200,97,.5); }
+  .banner { display: none; align-items: center; gap: 12px; padding: 12px 16px; border-radius: var(--radius); background: rgba(255,125,178,.1); border: 1px solid rgba(255,125,178,.35); }
+  .banner.show { display: flex; } .banner span { flex: 1; }
+  .hero-sub.err { color: var(--warn); }
+  .keyedit { display: none; gap: 8px; align-items: center; } .keyedit.show { display: flex; }
+  .empty-row { color: var(--ink-3); padding: 16px 0; }
+  .log { min-height: 200px; max-height: calc(100vh - 220px); user-select: text; }
+  .tile-value.small { font-size: 18px; padding-top: 4px; }
+</style>
+</head>
+<body>
+<nav>
+  <div class="brand"><b>FRIDAY</b><small><span class="dot" id="brandDot"></span><span id="brandState">Checking…</span></small></div>
+  <button class="nav-item active" data-page="overview"><svg viewBox="0 0 24 24"><path d="M4 13h6V4H4zM14 20h6v-9h-6zM4 20h6v-3H4zM14 7h6V4h-6z"/></svg>Overview</button>
+  <button class="nav-item" data-page="personality"><svg viewBox="0 0 24 24"><path d="M12 21s-7-4.5-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 11c0 5.5-7 10-7 10z"/></svg>Personality</button>
+  <button class="nav-item" data-page="voice"><svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>Voice</button>
+  <button class="nav-item" data-page="today"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>Today &amp; briefing</button>
+  <button class="nav-item" data-page="connections"><svg viewBox="0 0 24 24"><path d="M9 15l6-6M10.5 6.5l1.8-1.8a4 4 0 0 1 5.7 5.7l-1.8 1.8M13.5 17.5l-1.8 1.8a4 4 0 0 1-5.7-5.7l1.8-1.8"/></svg>Connections</button>
+  <button class="nav-item" data-page="safety"><svg viewBox="0 0 24 24"><path d="M12 3l8 3v6c0 4.5-3.4 8-8 9-4.6-1-8-4.5-8-9V6z"/><path d="M8.5 12l2.5 2.5 4.5-5"/></svg>Mac &amp; safety</button>
+  <button class="nav-item" data-page="memory"><svg viewBox="0 0 24 24"><path d="M6 4h12v16l-6-4-6 4z"/></svg>Memory</button>
+  <button class="nav-item" data-page="activity"><svg viewBox="0 0 24 24"><path d="M3 12h4l3-8 4 16 3-8h4"/></svg>Activity</button>
+  <div class="nav-foot"><span class="hint">Appearance</span><div class="seg" data-key="theme"><button data-v="night">Night</button><button data-v="blush">Blush</button><button data-v="auto">Auto</button></div></div>
+</nav>
+
+<main>
+  <div class="banner" id="restartBanner"><span>Restart FRIDAY to use the new voice settings.</span><button class="btn primary" data-act="restart">Restart now</button></div>
+
+  <!-- Overview -->
+  <section class="page active" id="overview">
+    <div class="card hero">
+      <div class="hero-title" id="heroTitle">Checking on FRIDAY…</div>
+      <div class="hero-sub" id="heroSub">&nbsp;</div>
+      <div class="hero-actions" id="heroActions"></div>
+    </div>
+    <div class="tiles">
+      <div class="card tile"><span class="tile-label">Done today</span><span class="tile-value" id="tDone">—</span><span class="tile-note">Apps, notes, volume…</span></div>
+      <div class="card tile"><span class="tile-label">Conversations</span><span class="tile-value" id="tConvos">—</span><span class="tile-note" id="tQuestions">today</span></div>
+      <div class="card tile"><span class="tile-label">Reply delay</span><span class="tile-value" id="tDelay">—</span><span class="tile-note">Average of last 20</span></div>
+      <div class="card tile"><span class="tile-label">Brain</span><span class="tile-value small" id="tMode">—</span><span class="tile-note" id="tModeNote">&nbsp;</span></div>
+      <div class="card tile"><span class="tile-label">Uptime</span><span class="tile-value" id="tUptime">—</span><span class="tile-note">Port 8765</span></div>
+      <div class="card tile"><span class="tile-label">Battery</span><span class="tile-value" id="tBattery">—</span><span class="tile-note" id="tBatteryNote">&nbsp;</span></div>
+      <div class="card tile"><span class="tile-label">CPU</span><span class="tile-value" id="tCpu">—</span><span class="tile-note" id="tCpuNote">This Mac</span></div>
+      <div class="card tile"><span class="tile-label">Memory</span><span class="tile-value" id="tMem">—</span><span class="tile-note" id="tMemNote">This Mac</span></div>
+    </div>
+    <div><h2>Live conversation</h2><div class="card convo">
+      <div><div class="say-label">You</div><div class="say" id="sayUser" style="color:var(--ink-3)">Nothing yet today.</div></div>
+      <div><div class="say-label">Friday</div><div class="say" id="sayBot">—</div></div>
+    </div></div>
+    <div><h2>Services</h2><div class="card group">
+      <div class="row"><div class="row-main"><div class="row-title">Gemini Live</div><div class="row-sub" id="sGeminiSub">Voice and brain</div></div><span class="status" id="sGemini"><span class="dot"></span>Checking…</span></div>
+      <div class="row"><div class="row-main"><div class="row-title">Apple Calendar</div><div class="row-sub">Today's events</div></div><span class="status" id="sCalendar"><span class="dot"></span>Checking…</span></div>
+      <div class="row"><div class="row-main"><div class="row-title">Reminders</div><div class="row-sub">Due today and done</div></div><span class="status" id="sReminders"><span class="dot"></span>Checking…</span></div>
+      <div class="row"><div class="row-main"><div class="row-title">Weather</div><div class="row-sub">Open-Meteo, free, no key</div></div><span class="status" id="sWeather"><span class="dot"></span>Checking…</span></div>
+      <div class="row off"><div class="row-main"><div class="row-title">Gmail <span class="badge soon">Next</span></div><div class="row-sub">Important unread, drafts</div></div><span class="status"><span class="dot"></span>Not connected</span></div>
+      <div class="row off"><div class="row-main"><div class="row-title">Telegram · WhatsApp <span class="badge soon">Soon</span></div><div class="row-sub">Send messages with your OK</div></div><span class="status"><span class="dot"></span>Not connected</span></div>
+    </div></div>
+  </section>
+
+  <!-- Personality -->
+  <section class="page" id="personality">
+    <div><h1>Personality</h1><p class="lede">How Friday talks to you. Saved as you change it, and used from the next conversation.</p></div>
+    <div><h2>You</h2><div class="card group">
+      <div class="row"><div class="row-main"><div class="row-title">Your name</div><div class="row-sub">Used in greetings and the briefing</div></div><input class="field" data-key="name" maxlength="40" /></div>
+      <div class="row"><div class="row-main"><div class="row-title">She calls you</div></div><div class="seg" data-key="call_me"><button data-v="name">Your name</button><button data-v="boss">Boss</button><button data-v="nickname">Nickname</button></div></div>
+      <div class="row" id="nickRow"><div class="row-main"><div class="row-title">Nickname</div></div><input class="field" data-key="nickname" maxlength="30" placeholder="e.g. Chammy" /></div>
+    </div></div>
+    <div><h2>Humour and tone</h2><div class="card group">
+      <div class="row"><div class="row-main"><div class="row-title">Humour</div><div class="row-sub">She skips the jokes when you're stressed or it's urgent</div></div><div class="seg" data-key="humour"><button data-v="off">Off</button><button data-v="little">A little</button><button data-v="plenty">Plenty</button></div></div>
+      <div class="row"><div class="row-main"><div class="row-title">Supportive nudges</div><div class="row-sub">Cheers your wins, nudges you kindly when you procrastinate</div></div><button class="switch" data-key="nudges" aria-label="Supportive nudges"></button></div>
+      <div class="row"><div class="row-main"><div class="row-title">Reply length</div></div><div class="seg" data-key="reply_length"><button data-v="short">Short</button><button data-v="normal">Normal</button><button data-v="detailed">Detailed</button></div></div>
+    </div></div>
+    <div><h2>Extra instructions</h2><textarea class="field card" data-key="extra_instructions" maxlength="2000" placeholder="Anything Friday should always know or do. For example: I'm doing my SDGP project this term, so keep me honest about deadlines."></textarea><p class="note">Added to Friday's brief. Up to 2,000 characters.</p></div>
+  </section>
+
+  <!-- Voice -->
+  <section class="page" id="voice">
+    <div><h1>Voice</h1><p class="lede">How Friday hears and speaks. Voice and model changes need a restart.</p></div>
+    <div><h2>Online · Gemini Live</h2><div class="card group">
+      <div class="row"><div class="row-main"><div class="row-title">API key</div><div class="row-sub">Free from Google AI Studio. Stored in .env on this Mac only.</div></div><span class="status" id="keyMasked">—</span><button class="btn" id="btnKey">Change</button></div>
+      <div class="row keyedit" id="keyEdit"><input class="field" id="keyInput" type="password" placeholder="Paste your key (starts with AIza)" style="flex:1" autocomplete="off" /><button class="btn primary" id="btnKeySave">Save key</button><button class="btn" id="btnKeyCancel">Cancel</button></div>
+      <div class="row"><div class="row-main"><div class="row-title">Voice</div><div class="row-sub" id="voiceDesc">Female voices from Gemini</div></div><select class="field" data-key="voice" id="voiceSel"></select><button class="btn" id="btnHear">Hear it</button></div>
+      <div class="row"><div class="row-main"><div class="row-title">Model</div><div class="row-sub">Auto picks the newest native-audio model</div></div><select class="field" data-key="model" id="modelSel"><option value="auto">Auto (newest)</option></select></div>
+    </div></div>
+    <div><h2>Talking</h2><div class="card group">
+      <div class="row"><div class="row-main"><div class="row-title">Push-to-talk shortcut</div><div class="row-sub">In the FRIDAY window</div></div><span class="status">⌥ Space</span></div>
+      <div class="row"><div class="row-main"><div class="row-title">Back to Today after</div><div class="row-sub">Seconds of quiet before the window settles back</div></div><input class="field" data-key="idle_back_secs" type="number" min="5" max="300" style="min-width:90px;width:90px" /></div>
+      <div class="row off"><div class="row-main"><div class="row-title">Wake word "Hey Friday" <span class="badge soon">Soon</span></div><div class="row-sub">Runs on this Mac; nothing is sent until you say it</div></div><button class="switch" disabled aria-label="Wake word"></button></div>
+      <div class="row off"><div class="row-main"><div class="row-title">Private mode <span class="badge soon">Soon</span></div><div class="row-sub">Offline voice on this Mac (Whisper + Kokoro), like Cyno</div></div><button class="switch" disabled aria-label="Private mode"></button></div>
+    </div></div>
+  </section>
+
+  <!-- Today -->
+  <section class="page" id="today">
+    <div><h1>Today &amp; briefing</h1><p class="lede">What the Today screen shows and how your mornings start.</p></div>
+    <div><h2>Morning briefing</h2><div class="card group">
+      <div class="row"><div class="row-main"><div class="row-title">Play it the first time I open FRIDAY each morning</div><div class="row-sub">First event, weather, reminders and one encouraging line</div></div><button class="switch" data-key="briefing_autoplay" aria-label="Autoplay briefing"></button></div>
+      <div class="row"><div class="row-main"><div class="row-title">Not before</div></div><input class="field" type="time" data-key="briefing_earliest" style="min-width:120px" /></div>
+      <div class="row"><div class="row-main"><div class="row-title">Start FRIDAY when I log in</div><div class="row-sub">Runs quietly in the background</div></div><button class="switch" data-key="start_at_login" aria-label="Start at login"></button></div>
+      <div class="row"><div class="row-main"><div class="row-title">Hear today's briefing now</div></div><button class="btn" data-act="brief">Play briefing</button></div>
+    </div></div>
+    <div><h2>Today screen</h2><div class="card group">
+      <div class="row"><div class="row-main"><div class="row-title">Weather city</div></div><input class="field" data-key="city" maxlength="60" /></div>
+      <div class="row"><div class="row-main"><div class="row-title">Calendar</div></div><button class="switch" data-key="tiles.calendar" aria-label="Calendar tile"></button></div>
+      <div class="row"><div class="row-main"><div class="row-title">Weather</div></div><button class="switch" data-key="tiles.weather" aria-label="Weather tile"></button></div>
+      <div class="row"><div class="row-main"><div class="row-title">Reminders</div></div><button class="switch" data-key="tiles.reminders" aria-label="Reminders tile"></button></div>
+      <div class="row"><div class="row-main"><div class="row-title">Inbox</div></div><button class="switch" data-key="tiles.inbox" aria-label="Inbox tile"></button></div>
+      <div class="row"><div class="row-main"><div class="row-title">Your Mac</div></div><button class="switch" data-key="tiles.mac" aria-label="Mac tile"></button></div>
+    </div></div>
+  </section>
+
+  <!-- Connections -->
+  <section class="page" id="connections">
+    <div><h1>Connections</h1><p class="lede">Apps Friday can read from or act in. Each one asks you first.</p></div>
+    <div class="card group">
+      <div class="row"><div class="row-main"><div class="row-title">Apple Calendar</div><div class="row-sub">Includes Google or iCloud calendars synced to this Mac</div></div><span class="status" id="cCalendar"><span class="dot"></span>Checking…</span><button class="btn primary" data-allow="events" hidden>Allow</button></div>
+      <div class="row"><div class="row-main"><div class="row-title">Reminders</div><div class="row-sub">Read and add reminders</div></div><span class="status" id="cReminders"><span class="dot"></span>Checking…</span><button class="btn primary" data-allow="reminders" hidden>Allow</button></div>
+      <div class="row off"><div class="row-main"><div class="row-title">Gmail <span class="badge soon">Next</span></div><div class="row-sub">Important unread on Today, drafts you approve</div></div><button class="btn" disabled>Connect</button></div>
+      <div class="row off"><div class="row-main"><div class="row-title">Telegram <span class="badge soon">Soon</span></div><div class="row-sub">Your own account, via Telegram's official API</div></div><button class="btn" disabled>Connect</button></div>
+      <div class="row off"><div class="row-main"><div class="row-title">WhatsApp <span class="badge soon">Soon</span></div><div class="row-sub">Sends through the WhatsApp app on this Mac</div></div><button class="btn" disabled>Set up</button></div>
+    </div>
+    <div class="callout">Reading WhatsApp chats needs an unofficial client that breaks WhatsApp's terms and can get an account banned. It will stay off unless you turn it on yourself.</div>
+  </section>
+
+  <!-- Safety -->
+  <section class="page" id="safety">
+    <div><h1>Mac &amp; safety</h1><p class="lede">What Friday is allowed to do on this Mac. Changes apply from the next conversation.</p></div>
+    <div><h2>Always</h2><div class="card group">
+      <div class="row"><div class="row-main"><div class="row-title">Ask before sending, deleting or paying</div><div class="row-sub">Friday reads it back and waits for your yes. This can't be turned off.</div></div><button class="switch on locked" disabled aria-label="Always ask (locked on)"></button></div>
+    </div></div>
+    <div><h2>Abilities</h2><div class="card group">
+      <div class="row"><div class="row-main"><div class="row-title">Open and quit apps</div></div><button class="switch" data-key="tools.apps" aria-label="Apps"></button></div>
+      <div class="row"><div class="row-main"><div class="row-title">Volume</div></div><button class="switch" data-key="tools.volume" aria-label="Volume"></button></div>
+      <div class="row"><div class="row-main"><div class="row-title">Apple Notes</div><div class="row-sub">Create notes</div></div><button class="switch" data-key="tools.notes" aria-label="Notes"></button></div>
+      <div class="row"><div class="row-main"><div class="row-title">Reminders</div><div class="row-sub">Read and add reminders</div></div><button class="switch" data-key="tools.reminders" aria-label="Reminders"></button></div>
+      <div class="row"><div class="row-main"><div class="row-title">Web search</div><div class="row-sub">Google Search through Gemini</div></div><button class="switch" data-key="tools.search" aria-label="Web search"></button></div>
+      <div class="row off"><div class="row-main"><div class="row-title">See my screen <span class="badge soon">Soon</span></div><div class="row-sub">Only when you ask "what's on my screen?"</div></div><button class="switch" disabled aria-label="Screen"></button></div>
+    </div></div>
+    <div><h2>Recent actions</h2><div class="card group actions-list" id="recent"><div class="empty-row">Nothing yet. Ask her to open an app.</div></div></div>
+  </section>
+
+  <!-- Memory -->
+  <section class="page" id="memory">
+    <div><h1>Memory <span class="badge soon" style="vertical-align:middle">Soon</span></h1><p class="lede">Things you've asked Friday to remember. She'll use them in conversations and briefings, and you'll be able to edit or forget any of them here.</p></div>
+    <div class="card group"><div class="empty-row">Memory arrives in a later step. Until then, Friday forgets everything when a conversation ends, like a goldfish with excellent manners.</div></div>
+  </section>
+
+  <!-- Activity -->
+  <section class="page" id="activity">
+    <div style="display:flex;align-items:end;justify-content:space-between;gap:12px"><div><h1>Activity</h1><p class="lede">Live server log.</p></div><button class="btn" data-act="openData">Show data folder</button></div>
+    <div class="card log" id="log">No log yet. Start FRIDAY to see what she's up to.</div>
+  </section>
+</main>
+<div class="toast" id="toast" role="status"></div>
+
+<script>
+// ---------- API (pywebview, or a mock for previewing in a browser with ?mock) ----------
+let api = null;
+const MOCK = new URLSearchParams(location.search).has('mock');
+function mockApi() {
+  let running = true, s = { name: 'Chamupathi', city: 'Colombo', call_me: 'name', nickname: '', humour: 'plenty', nudges: true, reply_length: 'short', extra_instructions: '', voice: 'Kore', model: 'auto', idle_back_secs: 15,
+    briefing_autoplay: true, briefing_earliest: '06:30', start_at_login: false, tiles: { calendar: true, reminders: true, mac: true, inbox: true, weather: true }, tools: { apps: true, volume: true, notes: true, reminders: true, search: true }, theme: 'night' };
+  const acts = [{ ts: new Date().toISOString(), tool: 'open_app', label: 'Opened Spotify', ok: true }, { ts: new Date().toISOString(), tool: 'set_volume', label: 'Set volume to 30%', ok: true }];
+  const st = () => ({ running, pid: running ? 4242 : null, port: 8765, url: 'http://127.0.0.1:8765/', uptime_s: running ? 13920 : null, provider: running ? 'mock' : null, last_error: null });
+  return {
+    status: async () => st(), start: async () => { running = true; return st(); }, stop: async () => { running = false; return st(); }, restart: async () => st(),
+    open_friday: async () => ({ ok: true }),
+    stats: async () => ({ server: running ? { actions_today: 14, conversations_today: 9, questions_today: 31, reply_delay_ms_avg: 620, last_user: 'Open Spotify and set the volume to thirty.', last_friday: "Done. Spotify's up and the volume's at thirty. Dance break optional.", recent_actions: acts } : null,
+      system: { cpu_percent: 7, memory_percent: 63, battery: { percent: 80, charging: true }, friday_cpu: 2, friday_mem_mb: 180 }, recent_actions: acts }),
+    services: async () => ({ gemini: { status: 'no_key', detail: 'Demo mode until you add a key' }, calendar: { status: 'needs_permission' }, reminders: { status: 'needs_permission' }, weather: { status: 'ok', detail: '26° · Colombo' } }),
+    get_settings: async () => ({ settings: s, restart_needed: false }), save_settings: async (p) => { s = { ...s, ...p }; return { settings: s, restart_needed: 'voice' in p || 'model' in p }; },
+    key_status: async () => ({ set: false, masked: '' }), set_key: async () => ({ set: true, masked: '•••• 7Qk2', restart_needed: true }),
+    request_permission: async () => ({ status: 'needs_permission' }),
+    voices: async () => ({ voices: ['Kore', 'Aoede', 'Leda', 'Zephyr'], descriptions: { Kore: 'firm', Aoede: 'breezy', Leda: 'youthful', Zephyr: 'bright' } }),
+    models: async () => ['auto'], preview_voice: async () => ({ ok: false, error: "Couldn't preview that voice: no API key yet." }),
+    logs: async (since) => ({ lines: since ? [] : ['11:40:58  INFO  session  connected (mock)', '11:41:02  INFO  tool  open_app {"name": "Spotify"} ok'], next: 2 }),
+    recent_activity: async () => acts, open_path: async () => ({ ok: true }),
+  };
+}
+const call = async (name, ...args) => {
+  try {
+    const r = await api[name](...args);
+    if (r && r.ok === false && r.error) toast(r.error, true);
+    return r;
+  } catch (e) { toast('Something went wrong talking to FRIDAY Control.', true); return null; }
+};
+
+// ---------- helpers ----------
+const $ = (id) => document.getElementById(id);
+const esc = (t) => String(t ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+let toastTimer;
+function toast(text, err = false) { const t = $('toast'); t.textContent = text; t.classList.toggle('err', err); t.classList.add('show'); clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('show'), 3200); }
+const fmtUptime = (s) => s == null ? '—' : s < 60 ? `${s} s` : s < 3600 ? `${Math.floor(s / 60)} m` : `${Math.floor(s / 3600)} h ${Math.floor((s % 3600) / 60)} m`;
+const getPath = (o, k) => k.split('.').reduce((a, p) => (a ? a[p] : undefined), o);
+const setPath = (k, v) => k.split('.').reduceRight((acc, p) => ({ [p]: acc }), v);
+function statusHTML(state, text) { const cls = { ok: 'ok', warn: 'warn', live: 'live' }[state] || ''; return `<span class="dot ${cls}"></span>${esc(text)}`; }
+
+// ---------- navigation ----------
+let page = 'overview';
+document.querySelectorAll('.nav-item').forEach((b) => b.onclick = () => {
+  page = b.dataset.page;
+  document.querySelectorAll('.nav-item').forEach((x) => x.classList.toggle('active', x === b));
+  document.querySelectorAll('.page').forEach((p) => p.classList.toggle('active', p.id === page));
+  if (page === 'safety') loadRecent();
+  if (page === 'activity') pollLogs();
+  if (page === 'connections' || page === 'overview') loadServices();
+});
+
+// ---------- theme ----------
+function applyTheme(v) {
+  const dark = v === 'night' || (v === 'auto' && matchMedia('(prefers-color-scheme: dark)').matches);
+  document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+}
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => applyTheme(settings.theme));
+
+// ---------- settings binding ----------
+let settings = {};
+function paintSettings() {
+  document.querySelectorAll('[data-key]').forEach((el) => {
+    const v = getPath(settings, el.dataset.key);
+    if (el.classList.contains('seg')) el.querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.v === v));
+    else if (el.classList.contains('switch')) { el.classList.toggle('on', !!v); el.setAttribute('aria-pressed', String(!!v)); }
+    else if (document.activeElement !== el && v != null) el.value = v;
+  });
+  $('nickRow').style.display = settings.call_me === 'nickname' ? '' : 'none';
+  applyTheme(settings.theme);
+  paintVoiceDesc();
+}
+let saveTimers = {};
+async function save(key, value, { quiet = false } = {}) {
+  const r = await call('save_settings', setPath(key, value));
+  if (!r || r.ok === false) { paintSettings(); return; }
+  settings = r.settings; paintSettings();
+  if (r.restart_needed && status.running) $('restartBanner').classList.add('show');
+  if (!quiet) toast('Saved');
+}
+document.addEventListener('click', (e) => {
+  const seg = e.target.closest('.seg[data-key] button');
+  if (seg) { const k = seg.parentElement.dataset.key; settings = { ...settings, ...setPath(k, seg.dataset.v) }; paintSettings(); save(k, seg.dataset.v); return; }
+  const sw = e.target.closest('.switch[data-key]');
+  if (sw && !sw.disabled) { const k = sw.dataset.key, v = !getPath(settings, k); sw.classList.toggle('on', v); save(k, v); }
+});
+document.querySelectorAll('input[data-key], textarea[data-key], select[data-key]').forEach((el) => {
+  const k = el.dataset.key;
+  const commit = () => {
+    let v = el.value;
+    if (el.type === 'number') { v = Math.max(5, Math.min(300, parseInt(v, 10) || 15)); el.value = v; }
+    if (typeof v === 'string' && el.tagName !== 'TEXTAREA') v = v.trim();
+    if (k === 'name' && !v) { toast('Friday needs something to call you.', true); paintSettings(); return; }
+    if (getPath(settings, k) === v) return;
+    save(k, v);
+  };
+  if (el.tagName === 'SELECT') el.addEventListener('change', commit);
+  else if (el.tagName === 'TEXTAREA') el.addEventListener('input', () => { clearTimeout(saveTimers[k]); saveTimers[k] = setTimeout(commit, 700); });
+  else { el.addEventListener('change', commit); el.addEventListener('keydown', (e) => e.key === 'Enter' && el.blur()); }
+});
+
+// ---------- overview ----------
+let status = {};
+async function loadStatus() {
+  const s = await call('status'); if (!s || s.ok === false) return;
+  status = s;
+  const busy = !!status.pending;
+  $('brandDot').className = 'dot ' + (s.running ? 'live' : '');
+  $('brandState').textContent = s.running ? (s.provider === 'gemini' ? 'Running · Gemini Live' : 'Running · Demo mode') : 'Stopped';
+  $('heroTitle').textContent = s.running ? 'FRIDAY is running' : 'FRIDAY is stopped';
+  const sub = $('heroSub');
+  sub.classList.toggle('err', !!s.last_error && !s.running);
+  sub.textContent = !s.running ? (s.last_error || 'Start her up to hear her voice.')
+    : s.provider === 'mock' ? "Running in demo mode. Add a Gemini key in Voice to hear her for real."
+    : `Up for ${fmtUptime(s.uptime_s)}. She's in a good mood.`;
+  const acts = $('heroActions');
+  const want = s.running ? 'run' : 'stop';
+  if (acts.dataset.mode !== want) {
+    acts.dataset.mode = want;
+    acts.innerHTML = s.running
+      ? '<button class="btn large primary" data-act="open">Open FRIDAY</button><button class="btn large" data-act="restart">Restart</button><button class="btn large" data-act="stop">Stop</button>'
+      : '<button class="btn large primary" data-act="start">Start FRIDAY</button>';
+  }
+  $('tUptime').textContent = fmtUptime(s.uptime_s);
+  $('tMode').textContent = !s.running ? '—' : s.provider === 'gemini' ? 'Gemini Live' : 'Demo mode';
+  $('tModeNote').textContent = !s.running ? 'Stopped' : s.provider === 'gemini' ? `Voice · ${settings.voice || 'Kore'}` : 'No API key yet';
+}
+async function loadStats() {
+  const r = await call('stats'); if (!r || r.ok === false) return;
+  const sv = r.server, sys = r.system || {};
+  $('tDone').textContent = sv ? sv.actions_today : (r.recent_actions ? '—' : '—');
+  $('tConvos').textContent = sv ? sv.conversations_today : '—';
+  $('tQuestions').textContent = sv ? `${sv.questions_today} questions heard` : 'today';
+  $('tDelay').textContent = sv && sv.reply_delay_ms_avg != null ? `${(sv.reply_delay_ms_avg / 1000).toFixed(1)} s` : '—';
+  const b = sys.battery;
+  $('tBattery').textContent = b ? `${b.percent}%` : '—';
+  $('tBatteryNote').textContent = b ? (b.charging ? 'Charging' : 'On battery') : 'No battery';
+  $('tCpu').textContent = sys.cpu_percent != null ? `${Math.round(sys.cpu_percent)}%` : '—';
+  $('tCpuNote').textContent = sys.friday_cpu != null ? `FRIDAY uses ${Math.round(sys.friday_cpu)}%` : 'This Mac';
+  $('tMem').textContent = sys.memory_percent != null ? `${Math.round(sys.memory_percent)}%` : '—';
+  $('tMemNote').textContent = sys.friday_mem_mb != null ? `FRIDAY uses ${Math.round(sys.friday_mem_mb)} MB` : 'This Mac';
+  const u = sv && sv.last_user;
+  $('sayUser').textContent = u || (sv ? 'Nothing yet today.' : 'FRIDAY is stopped.');
+  $('sayUser').style.color = u ? '' : 'var(--ink-3)';
+  $('sayBot').textContent = (sv && sv.last_friday) || '—';
+}
+const PERM_TEXT = { ok: ['ok', 'Allowed'], needs_permission: ['warn', 'Not allowed yet'], denied: ['warn', 'Turned off in System Settings'], error: ['warn', "Couldn't check"] };
+async function loadServices() {
+  const r = await call('services'); if (!r || r.ok === false) return;
+  const g = r.gemini || {};
+  $('sGemini').innerHTML = g.status === 'ok' ? statusHTML('ok', 'Key set') : g.status === 'no_key' ? statusHTML('warn', 'No key · demo mode') : statusHTML('', g.detail || 'Stopped');
+  $('sGeminiSub').textContent = `Voice and brain · ${settings.voice || 'Kore'}`;
+  for (const [kind, ids] of [['calendar', ['sCalendar', 'cCalendar', 'events']], ['reminders', ['sReminders', 'cReminders', 'reminders']]]) {
+    const st = (r[kind] || {}).status || 'error';
+    const [cls, text] = PERM_TEXT[st] || PERM_TEXT.error;
+    $(ids[0]).innerHTML = statusHTML(cls, text); $(ids[1]).innerHTML = statusHTML(cls, text);
+    document.querySelector(`[data-allow="${ids[2]}"]`).hidden = st !== 'needs_permission';
+  }
+  const w = r.weather || {};
+  $('sWeather').innerHTML = w.status === 'ok' ? statusHTML('ok', w.detail || 'OK') : statusHTML('warn', "Couldn't reach it");
+}
+
+// ---------- actions ----------
+document.addEventListener('click', async (e) => {
+  const a = e.target.closest('[data-act]');
+  if (a) {
+    const act = a.dataset.act;
+    a.disabled = true;
+    if (act === 'start') { $('heroSub').textContent = 'Starting…'; await call('start'); }
+    if (act === 'stop') { await call('stop'); }
+    if (act === 'restart') { $('heroSub').textContent = 'Restarting…'; await call('restart'); $('restartBanner').classList.remove('show'); }
+    if (act === 'open') await call('open_friday', false);
+    if (act === 'brief') { toast('Opening FRIDAY for your briefing…'); await call('open_friday', true); }
+    if (act === 'openData') await call('open_path', 'data');
+    a.disabled = false;
+    loadStatus(); loadStats();
+    return;
+  }
+  const allow = e.target.closest('[data-allow]');
+  if (allow) {
+    allow.disabled = true; allow.textContent = 'Check the macOS dialog…';
+    await call('request_permission', allow.dataset.allow);
+    allow.disabled = false; allow.textContent = 'Allow';
+    loadServices();
+  }
+});
+
+// ---------- voice page ----------
+let voiceDescs = {};
+function paintVoiceDesc() { const d = voiceDescs[settings.voice]; $('voiceDesc').textContent = d ? `Sounds ${d}` : 'Female voices from Gemini'; }
+async function loadVoice() {
+  const v = await call('voices');
+  const list = Array.isArray(v) ? v : (v && v.voices) || ['Kore'];
+  voiceDescs = (v && v.descriptions) || {};
+  $('voiceSel').innerHTML = list.map((n) => `<option value="${esc(n)}">${esc(n)}${voiceDescs[n] ? ' · ' + esc(voiceDescs[n]) : ''}</option>`).join('');
+  const m = await call('models');
+  const models = Array.isArray(m) ? m : (m && m.models) || ['auto'];
+  $('modelSel').innerHTML = models.map((id) => `<option value="${esc(id)}">${id === 'auto' ? 'Auto (newest)' : esc(id)}</option>`).join('');
+  paintSettings();
+  loadKey();
+}
+async function loadKey() {
+  const k = await call('key_status'); if (!k || k.ok === false) return;
+  $('keyMasked').textContent = k.set ? k.masked : 'Not set · demo mode';
+  $('btnKey').textContent = k.set ? 'Change' : 'Add key';
+}
+$('btnKey').onclick = () => { $('keyEdit').classList.add('show'); $('keyInput').focus(); };
+$('btnKeyCancel').onclick = () => { $('keyEdit').classList.remove('show'); $('keyInput').value = ''; };
+$('btnKeySave').onclick = async () => {
+  const key = $('keyInput').value.trim(); if (!key) return;
+  const r = await call('set_key', key);
+  $('keyInput').value = '';
+  if (!r || r.ok === false) return;
+  $('keyEdit').classList.remove('show'); toast('Key saved');
+  if (r.restart_needed) $('restartBanner').classList.add('show');
+  loadKey(); loadServices();
+};
+$('keyInput').addEventListener('keydown', (e) => e.key === 'Enter' && $('btnKeySave').click());
+$('btnHear').onclick = async () => {
+  const b = $('btnHear'); b.disabled = true; b.textContent = 'Playing…';
+  const r = await call('preview_voice', $('voiceSel').value);
+  b.disabled = false; b.textContent = 'Hear it';
+  if (r && r.ok) toast(`That was ${$('voiceSel').value}.`);
+};
+
+// ---------- recent actions ----------
+async function loadRecent() {
+  const r = await call('recent_activity');
+  const list = Array.isArray(r) ? r : (r && (r.items || r.actions)) || [];
+  $('recent').innerHTML = list.length ? list.slice(-12).reverse().map((a) => {
+    const t = new Date(a.ts).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false });
+    return `<div class="row"><div class="row-main"><div class="row-title">${esc(a.label || a.tool)}</div></div><span class="status ${a.ok ? 'ok' : 'warn'}">${a.ok ? 'Done' : 'Failed'} · ${t}</span></div>`;
+  }).join('') : '<div class="empty-row">Nothing yet. Ask her to open an app.</div>';
+}
+
+// ---------- logs ----------
+let logNext = 0, logTimer = null;
+async function pollLogs() {
+  clearTimeout(logTimer);
+  if (page !== 'activity') return;
+  const r = await call('logs', logNext);
+  if (r && r.lines) {
+    const el = $('log'), atBottom = el.scrollTop + el.clientHeight >= el.scrollHeight - 8;
+    if (logNext === 0) el.textContent = '';
+    if (r.lines.length) el.textContent += (el.textContent ? '\n' : '') + r.lines.join('\n');
+    if (!el.textContent) el.textContent = status.running ? 'Waiting for the first log line…' : "No log yet. Start FRIDAY to see what she's up to.";
+    logNext = r.next ?? logNext;
+    if (atBottom) el.scrollTop = el.scrollHeight;
+  }
+  logTimer = setTimeout(pollLogs, 1500);
+}
+
+// ---------- boot ----------
+async function boot() {
+  const r = await call('get_settings');
+  if (r && r.settings) settings = r.settings;
+  paintSettings();
+  loadStatus(); loadStats(); loadServices(); loadVoice();
+  setInterval(loadStatus, 2000);
+  setInterval(() => page === 'overview' && loadStats(), 3000);
+  setInterval(() => (page === 'overview' || page === 'connections') && loadServices(), 15000);
+}
+if (MOCK) { api = mockApi(); boot(); }
+else if (window.pywebview && window.pywebview.api) { api = window.pywebview.api; boot(); }
+else window.addEventListener('pywebviewready', () => { api = window.pywebview.api; boot(); });
+</script>
+</body>
+</html>

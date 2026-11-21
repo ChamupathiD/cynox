@@ -1,0 +1,28 @@
+/* FRIDAY colours. Same variable names as Cyno Brain's shared theme, so the copied scenes
+   (scene/particles.js, scene/brain.js) read them unchanged.
+
+   Night (default, class theme-night on body): dark pink. Blush: the light pink room.
+   Set on body so the theme class reaches them. */
+body {
+  --cy-accent: #D63F79; --cy-accent-rgb: 214, 63, 121;
+  --cy-text: #3A1430; --cy-text-rgb: 58, 20, 48;
+  --cy-bg1: #FFF7FA; --cy-bg2: #FCE6EF; --cy-bg3: #F5CFDF;
+  --cy-panel-rgb: 255, 250, 252;
+  --cy-p1: 233, 84, 140; --cy-p2: 186, 44, 104; --cy-p3: 255, 150, 192;
+  --cy-grey: 196, 138, 168;
+  --cy-warn: #B86A00; --cy-warn-rgb: 184, 106, 0;
+  --cy-ok: #2F8F5B;
+  --cy-font: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI Variable", "Segoe UI", system-ui, sans-serif;
+  color-scheme: light;
+}
+body.theme-night {
+  --cy-accent: #FF7DB2; --cy-accent-rgb: 255, 125, 178;
+  --cy-text: #FFEFF6; --cy-text-rgb: 255, 239, 246;
+  --cy-bg1: #2B0C1F; --cy-bg2: #150510; --cy-bg3: #080207;
+  --cy-panel-rgb: 40, 12, 30;
+  --cy-p1: 255, 110, 170; --cy-p2: 206, 52, 122; --cy-p3: 255, 205, 226;
+  --cy-grey: 214, 186, 204;
+  --cy-warn: #FFC861; --cy-warn-rgb: 255, 200, 97;
+  --cy-ok: #7FD8A4;
+  color-scheme: dark;
+}

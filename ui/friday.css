@@ -1,0 +1,133 @@
+/* FRIDAY main window. The look follows Cyno Brain's chest screen: a living scene up top,
+   minimal glass, one large spoken line. Colours come from theme.css. */
+:root { --spring: cubic-bezier(0.2, 0.9, 0.25, 1.05); --ease: cubic-bezier(0.22, 1, 0.36, 1); }
+body {
+  --accent: var(--cy-accent); --accent-rgb: var(--cy-accent-rgb);
+  --text: var(--cy-text); --muted: rgba(var(--cy-text-rgb), 0.62);
+  --glass: rgba(var(--cy-panel-rgb), 0.55); --glass-edge: rgba(var(--cy-accent-rgb), 0.24);
+  --halo: var(--cy-bg1);
+}
+body.theme-night { --glass: rgba(var(--cy-accent-rgb), 0.07); --glass-edge: rgba(var(--cy-accent-rgb), 0.24); --halo: var(--cy-bg2); }
+
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { width: 100vw; height: 100vh; overflow: hidden; color: var(--text); font-family: var(--cy-font); -webkit-font-smoothing: antialiased; }
+html { background: var(--cy-bg3); }
+body { background: radial-gradient(ellipse 85% 75% at 50% 38%, var(--cy-bg1) 0%, var(--cy-bg2) 62%, var(--cy-bg3) 100%); transition: background 0.6s var(--ease); }
+::selection { background: rgba(var(--accent-rgb), 0.28); color: var(--text); }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+button { font: inherit; color: inherit; cursor: pointer; }
+[hidden] { display: none !important; }
+
+#stage, #brain { position: fixed; inset: 0; width: 100%; height: 100%; z-index: 0; pointer-events: none; }
+#stage { transition: opacity 1s cubic-bezier(0.4, 0, 0.2, 1) 0.55s; }
+body.brain-idle #stage { opacity: 0.35; transition: opacity 0.7s ease; }
+
+.shell { position: relative; z-index: 1; height: 100%; display: flex; flex-direction: column; padding: 22px 32px 26px; }
+
+/* Top bar */
+.topbar { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.brand { font-size: 13px; font-weight: 600; letter-spacing: 0.34em; color: var(--muted); }
+.pills { display: flex; gap: 8px; align-items: center; }
+.pill { display: inline-flex; align-items: center; gap: 8px; height: 30px; padding: 0 13px; border-radius: 999px; font-size: 12px; font-weight: 500; color: var(--muted);
+  background: var(--glass); border: 1px solid var(--glass-edge); backdrop-filter: blur(24px); -webkit-backdrop-filter: blur(24px); white-space: nowrap; }
+.btn-icon { width: 30px; padding: 0; justify-content: center; transition: color 0.2s, border-color 0.2s; }
+.btn-icon:hover { color: var(--text); border-color: rgba(var(--accent-rgb), 0.5); }
+.btn-icon svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.dot { width: 6px; height: 6px; border-radius: 50%; background: rgba(var(--cy-text-rgb), 0.3); transition: background 0.3s, box-shadow 0.3s; }
+#status.live .dot { background: var(--accent); box-shadow: 0 0 10px rgba(var(--accent-rgb), 0.8); }
+#status.busy .dot { background: var(--accent); animation: blink 1.1s ease-in-out infinite; }
+#status.off { color: var(--cy-warn); } #status.off .dot { background: var(--cy-warn); }
+@keyframes blink { 50% { opacity: 0.25; } }
+
+/* The scene owns the upper area; words sit below. */
+.space { flex: 1; min-height: 120px; }
+.home, .talk { display: flex; flex-direction: column; align-items: center; gap: 14px; text-align: center; }
+.line { font-size: clamp(26px, 3.6vw, 46px); font-weight: 300; letter-spacing: -0.02em; line-height: 1.16; text-wrap: balance; max-width: 900px; }
+.line, .sub { text-shadow: 0 0 22px var(--halo), 0 0 8px var(--halo), 0 0 3px var(--halo); }
+.line.fresh { animation: rise-in 0.6s var(--spring) both; }
+.line.long { font-size: clamp(20px, 2.5vw, 32px); }
+body.thinking .talk .line { opacity: 0.45; transition: opacity 0.4s; }
+.sub { font-size: clamp(14px, 1.4vw, 17px); color: var(--muted); }
+.home > * { animation: rise-in 0.7s var(--spring) both; }
+.home > :nth-child(2) { animation-delay: 0.06s; } .home > :nth-child(3) { animation-delay: 0.12s; }
+
+.glass { appearance: none; background: var(--glass); border: 1px solid var(--glass-edge); backdrop-filter: blur(24px) saturate(140%); -webkit-backdrop-filter: blur(24px) saturate(140%);
+  box-shadow: 0 6px 20px rgba(var(--cy-text-rgb), 0.06), inset 0 1px 0 rgba(255, 255, 255, 0.35); transition: transform 0.25s var(--spring), background 0.25s, border-color 0.25s; }
+body.theme-night .glass { box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08); }
+.glass:active { transform: scale(0.96); }
+
+.chips { display: flex; gap: 10px; flex-wrap: wrap; justify-content: center; margin-top: 4px; }
+.chip { display: inline-flex; align-items: center; gap: 9px; height: 44px; padding: 0 18px; border-radius: 999px; font-size: 15px; }
+.chip:hover { border-color: rgba(var(--accent-rgb), 0.55); }
+.chip svg { width: 17px; height: 17px; fill: none; stroke: var(--accent); stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+
+.you { min-height: 36px; display: flex; align-items: center; justify-content: center; }
+.you span { display: inline-block; max-width: min(720px, 86vw); padding: 7px 16px; border-radius: 999px; font-size: 14px; color: var(--muted);
+  background: var(--glass); border: 1px solid var(--glass-edge); backdrop-filter: blur(24px); -webkit-backdrop-filter: blur(24px);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; animation: rise-in 0.45s var(--spring) both; }
+
+/* What Friday did: small receipts that line up under the words. */
+.acts { list-style: none; display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; min-height: 32px; margin: 18px 0 0; }
+.act { display: inline-flex; align-items: center; gap: 7px; height: 30px; padding: 0 12px 0 10px; border-radius: 999px; font-size: 12.5px; color: var(--muted);
+  background: var(--glass); border: 1px solid var(--glass-edge); backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px); animation: rise-in 0.5s var(--spring) both; }
+.act b { font-weight: 500; color: var(--text); }
+.act svg { width: 14px; height: 14px; fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+.act.done svg { stroke: var(--cy-ok); } .act.error svg { stroke: var(--cy-warn); }
+.act.running svg { stroke: var(--accent); animation: spin 0.9s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+
+/* Dock: typing and talking */
+.dock { display: flex; justify-content: center; align-items: center; gap: 12px; margin-top: 18px; }
+.ask { display: flex; align-items: center; height: 56px; width: min(420px, 48vw); border-radius: 999px; padding: 0 6px 0 20px; }
+.ask:focus-within { border-color: rgba(var(--accent-rgb), 0.6); }
+.ask input { flex: 1; min-width: 0; height: 100%; border: 0; background: transparent; font: inherit; font-size: 15px; color: var(--text); outline: none; caret-color: var(--accent); }
+.ask input::placeholder { color: var(--muted); }
+.send { width: 42px; height: 42px; border-radius: 50%; border: 0; display: grid; place-items: center; background: transparent; color: var(--muted); transition: background 0.2s, color 0.2s; }
+.ask input:not(:placeholder-shown) + .send { background: var(--accent); color: #fff; }
+.send svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+
+.talk-btn { display: inline-flex; align-items: center; gap: 11px; height: 56px; padding: 0 28px; border-radius: 999px; font-size: 17px; font-weight: 500; white-space: nowrap;
+  border: 1.5px solid rgba(var(--accent-rgb), 0.85);
+  box-shadow: 0 0 16px rgba(var(--accent-rgb), 0.32), 0 0 40px rgba(var(--accent-rgb), 0.12), inset 0 0 16px rgba(var(--accent-rgb), 0.12);
+  animation: invite 3.4s var(--ease) infinite; }
+@keyframes invite { 50% { box-shadow: 0 0 24px rgba(var(--accent-rgb), 0.45), 0 0 58px rgba(var(--accent-rgb), 0.2), inset 0 0 20px rgba(var(--accent-rgb), 0.18); } }
+.talk-btn svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.talk-btn[aria-pressed="true"] { background: var(--accent); color: #fff; animation: none; }
+
+/* Confirmation card: glass leaning in the scene, Cyno-style */
+.card-wrap { position: fixed; inset: 0; z-index: 20; display: flex; align-items: center; justify-content: center; padding: 0 32px; perspective: 1400px;
+  background: rgba(var(--cy-text-rgb), 0.06); }
+.card { width: min(560px, 100%); padding: 26px 28px 24px; border-radius: 28px; background: rgba(var(--cy-panel-rgb), 0.78); border: 1px solid var(--glass-edge);
+  backdrop-filter: blur(34px) saturate(160%); -webkit-backdrop-filter: blur(34px) saturate(160%);
+  box-shadow: 0 40px 90px rgba(var(--cy-text-rgb), 0.18), inset 0 1px 0 rgba(255, 255, 255, 0.4); transform: rotateX(3deg) rotateY(-4deg);
+  animation: card-in 0.7s var(--spring) both; }
+.card h2 { font-size: 13px; font-weight: 600; letter-spacing: 0.04em; color: var(--accent); margin-bottom: 10px; }
+.card p { font-size: 20px; font-weight: 300; line-height: 1.45; }
+.card-actions { display: flex; gap: 10px; margin-top: 20px; }
+.card-actions button { height: 44px; padding: 0 20px; border-radius: 999px; font-size: 15px; font-weight: 500; }
+.card-actions .primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+
+.toast { position: fixed; left: 50%; top: 66px; z-index: 30; transform: translateX(-50%); display: none; align-items: center; gap: 10px; max-width: min(560px, 88vw);
+  padding: 11px 18px; border-radius: 999px; font-size: 14px; background: rgba(var(--cy-panel-rgb), 0.85); border: 1px solid rgba(var(--cy-warn-rgb), 0.5);
+  backdrop-filter: blur(26px); -webkit-backdrop-filter: blur(26px); box-shadow: 0 16px 40px rgba(var(--cy-text-rgb), 0.14); }
+.toast.show { display: inline-flex; animation: toast-in 0.5s var(--spring) both; }
+
+/* Compact: the floating presence. Just the scene, a status and the talk button. */
+body.compact .shell { padding: 14px 14px 16px; }
+body.compact .brand, body.compact #engine, body.compact .home, body.compact .talk, body.compact .acts, body.compact .ask, body.compact #btnTheme { display: none !important; }
+body.compact .topbar { justify-content: center; }
+body.compact .talk-btn { height: 46px; padding: 0 20px; font-size: 15px; }
+body.compact .dock { margin-top: 8px; }
+
+@keyframes rise-in { from { opacity: 0; transform: translateY(12px); filter: blur(6px); } }
+@keyframes card-in { from { opacity: 0; transform: translateY(36px) rotateX(16deg) rotateY(-14deg) scale(0.94); filter: blur(10px); } }
+@keyframes toast-in { from { opacity: 0; transform: translate(-50%, -12px); filter: blur(6px); } }
+
+@media (max-width: 720px) {
+  .shell { padding: 16px 16px 18px; }
+  .dock { flex-direction: column-reverse; }
+  .ask { width: 100%; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; }
+}

@@ -1,0 +1,244 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="UTF-8" /><meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>FRIDAY Control (preview)</title>
+<style>
+  /* Cyno Control's structure, in FRIDAY's pink. Background, surface, text steps, one accent. */
+  :root { --bg:#FBF1F5; --surface:rgba(255,255,255,.74); --text:58,20,48; --accent:#D63F79; --on-accent:#fff;
+    --ink:rgb(var(--text)); --ink-2:rgba(var(--text),.64); --ink-3:rgba(var(--text),.4); --hair:rgba(var(--text),.09); --fill:rgba(var(--text),.05);
+    --shadow:0 1px 2px rgba(58,20,48,.05),0 8px 24px rgba(58,20,48,.07); --radius:14px; --ease:cubic-bezier(.2,.8,.2,1);
+    --font:-apple-system,BlinkMacSystemFont,"SF Pro Text",system-ui,sans-serif; --ok:#2F8F5B; --warn:#B86A00; }
+  :root[data-theme="dark"] { --bg:#16070F; --surface:rgba(44,16,33,.72); --text:255,239,246; --accent:#FF7DB2; --on-accent:#2B0C1F;
+    --hair:rgba(var(--text),.1); --fill:rgba(var(--text),.06); --shadow:0 1px 2px rgba(0,0,0,.3),0 8px 24px rgba(0,0,0,.28); --ok:#7FD8A4; --warn:#FFC861; color-scheme:dark; }
+  * { box-sizing:border-box; margin:0; padding:0; }
+  html,body { height:100%; }
+  body { background:var(--bg); color:var(--ink); font:400 14px/1.45 var(--font); -webkit-font-smoothing:antialiased; display:flex; overflow:hidden; }
+  ::selection { background:rgba(255,125,178,.3); }
+  button,input,select,textarea { font:inherit; color:inherit; }
+  :focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+
+  nav { width:220px; flex:none; padding:22px 12px; display:flex; flex-direction:column; gap:2px; background:var(--surface); backdrop-filter:saturate(180%) blur(24px); border-right:1px solid var(--hair); }
+  .brand { display:flex; flex-direction:column; padding:4px 12px 22px; }
+  .brand b { font-size:13px; letter-spacing:.3em; font-weight:600; }
+  .brand small { color:var(--ink-3); font-size:12px; margin-top:4px; display:flex; align-items:center; gap:6px; }
+  .dot { width:7px; height:7px; border-radius:50%; background:var(--ink-3); display:inline-block; flex:none; }
+  .dot.live { background:var(--accent); box-shadow:0 0 8px var(--accent); } .dot.ok { background:var(--ok); } .dot.warn { background:var(--warn); }
+  .nav-item { appearance:none; border:0; background:transparent; text-align:left; cursor:pointer; padding:8px 12px; border-radius:8px; color:var(--ink-2); display:flex; align-items:center; gap:10px; transition:background .2s var(--ease),color .2s; }
+  .nav-item svg { width:16px; height:16px; fill:none; stroke:currentColor; stroke-width:1.7; stroke-linecap:round; stroke-linejoin:round; flex:none; }
+  .nav-item:hover { background:var(--fill); color:var(--ink); }
+  .nav-item.active { background:var(--fill); color:var(--ink); font-weight:600; } .nav-item.active svg { color:var(--accent); }
+  .nav-foot { margin-top:auto; padding:8px 12px; display:flex; flex-direction:column; gap:8px; }
+  .hint { color:var(--ink-3); font-size:12px; }
+
+  main { flex:1; overflow-y:auto; padding:40px 48px 64px; scrollbar-width:thin; }
+  .page { max-width:760px; margin:0 auto; display:none; flex-direction:column; gap:30px; }
+  .page.active { display:flex; animation:enter .28s var(--ease); }
+  @keyframes enter { from { opacity:0; transform:translateY(8px); } }
+  h1 { font-size:28px; font-weight:600; letter-spacing:-.02em; }
+  .lede { color:var(--ink-2); margin-top:4px; font-size:14px; max-width:60ch; }
+  h2 { font-size:13px; font-weight:600; color:var(--ink-2); margin:0 0 8px 4px; }
+  .card { background:var(--surface); border:1px solid var(--hair); border-radius:var(--radius); box-shadow:var(--shadow); backdrop-filter:blur(20px); }
+
+  .hero { padding:30px; text-align:center; display:flex; flex-direction:column; align-items:center; gap:6px;
+    background:radial-gradient(120% 140% at 50% 0%, rgba(255,125,178,.16), transparent 60%), var(--surface); }
+  .hero-title { font-size:26px; font-weight:600; letter-spacing:-.02em; }
+  .hero-sub { color:var(--ink-2); }
+  .hero-actions { display:flex; gap:10px; margin-top:14px; }
+  .btn { appearance:none; border:1px solid var(--hair); background:var(--fill); padding:7px 14px; border-radius:8px; cursor:pointer; font-weight:500; transition:background .2s,transform .2s var(--ease); white-space:nowrap; }
+  .btn:hover { background:rgba(var(--text),.1); } .btn:active { transform:scale(.97); }
+  .btn.primary { background:var(--accent); border-color:var(--accent); color:var(--on-accent); }
+  .btn.large { padding:10px 20px; font-size:15px; border-radius:10px; }
+  .btn:disabled { opacity:.45; cursor:default; }
+
+  .tiles { display:grid; grid-template-columns:repeat(4,1fr); gap:12px; }
+  .tile { padding:14px 16px; display:flex; flex-direction:column; gap:2px; }
+  .tile-label { font-size:12px; color:var(--ink-2); }
+  .tile-value { font-size:24px; font-weight:600; font-variant-numeric:tabular-nums; letter-spacing:-.01em; }
+  .tile-note { font-size:12px; color:var(--ink-3); }
+
+  .group { padding:0 16px; }
+  .row { display:flex; align-items:center; gap:16px; padding:13px 0; border-top:1px solid var(--hair); min-height:56px; }
+  .row:first-child { border-top:0; }
+  .row-main { flex:1; min-width:0; }
+  .row-title { font-weight:500; display:flex; align-items:center; gap:8px; }
+  .row-sub { color:var(--ink-2); font-size:13px; margin-top:1px; }
+  .status { display:inline-flex; align-items:center; gap:7px; font-size:13px; color:var(--ink-2); white-space:nowrap; }
+  .badge { font-size:11px; font-weight:600; padding:2px 8px; border-radius:999px; background:var(--fill); color:var(--ink-2); border:1px solid var(--hair); letter-spacing:.01em; }
+  .badge.soon { color:var(--accent); border-color:rgba(255,125,178,.35); background:rgba(255,125,178,.08); }
+  .row.off { opacity:.62; }
+
+  .field { height:32px; padding:0 10px; border-radius:8px; border:1px solid var(--hair); background:var(--fill); min-width:200px; }
+  textarea.field { height:auto; min-height:92px; padding:10px; width:100%; resize:vertical; line-height:1.5; }
+  select.field { padding-right:28px; }
+  .seg { display:inline-flex; padding:2px; border-radius:8px; background:var(--fill); border:1px solid var(--hair); }
+  .seg button { appearance:none; border:0; background:transparent; padding:5px 12px; border-radius:6px; cursor:pointer; color:var(--ink-2); font-size:13px; }
+  .seg button.on { background:var(--accent); color:var(--on-accent); font-weight:600; }
+  .switch { width:40px; height:24px; border-radius:12px; background:rgba(var(--text),.18); position:relative; flex:none; border:0; cursor:pointer; transition:background .2s; }
+  .switch::after { content:""; position:absolute; top:2px; left:2px; width:20px; height:20px; border-radius:50%; background:#fff; box-shadow:0 1px 3px rgba(0,0,0,.25); transition:transform .25s var(--ease); }
+  .switch.on { background:var(--accent); } .switch.on::after { transform:translateX(16px); }
+  .switch.locked { opacity:.7; cursor:default; }
+  .convo { padding:16px 18px; display:flex; flex-direction:column; gap:12px; }
+  .say-label { font-size:12px; color:var(--ink-3); } .say { font-size:15px; }
+  .log { font:12px/1.6 ui-monospace,"SF Mono",Menlo,monospace; padding:14px 16px; color:var(--ink-2); max-height:340px; overflow:auto; white-space:pre-wrap; }
+  .actions-list .row-title { font-weight:400; } .ok { color:var(--ok); } .warn { color:var(--warn); }
+  .note { font-size:12px; color:var(--ink-3); margin:8px 4px 0; }
+  .callout { padding:12px 14px; border-radius:10px; background:rgba(255,200,97,.08); border:1px solid rgba(255,200,97,.3); color:var(--ink-2); font-size:13px; margin-top:10px; }
+  .sample { position:fixed; right:14px; bottom:10px; font-size:11px; color:var(--ink-3); }
+</style>
+</head>
+<body>
+<nav>
+  <div class="brand"><b>FRIDAY</b><small><span class="dot live"></span>Running · Gemini Live</small></div>
+  <button class="nav-item active" data-page="overview"><svg viewBox="0 0 24 24"><path d="M4 13h6V4H4zM14 20h6v-9h-6zM4 20h6v-3H4zM14 7h6V4h-6z"/></svg>Overview</button>
+  <button class="nav-item" data-page="personality"><svg viewBox="0 0 24 24"><path d="M12 21s-7-4.5-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 11c0 5.5-7 10-7 10z"/></svg>Personality</button>
+  <button class="nav-item" data-page="voice"><svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>Voice</button>
+  <button class="nav-item" data-page="today"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>Today &amp; briefing</button>
+  <button class="nav-item" data-page="connections"><svg viewBox="0 0 24 24"><path d="M9 15l6-6M10.5 6.5l1.8-1.8a4 4 0 0 1 5.7 5.7l-1.8 1.8M13.5 17.5l-1.8 1.8a4 4 0 0 1-5.7-5.7l1.8-1.8"/></svg>Connections</button>
+  <button class="nav-item" data-page="safety"><svg viewBox="0 0 24 24"><path d="M12 3l8 3v6c0 4.5-3.4 8-8 9-4.6-1-8-4.5-8-9V6z"/><path d="M8.5 12l2.5 2.5 4.5-5"/></svg>Mac &amp; safety</button>
+  <button class="nav-item" data-page="memory"><svg viewBox="0 0 24 24"><path d="M6 4h12v16l-6-4-6 4z"/></svg>Memory</button>
+  <button class="nav-item" data-page="activity"><svg viewBox="0 0 24 24"><path d="M3 12h4l3-8 4 16 3-8h4"/></svg>Activity</button>
+  <div class="nav-foot"><span class="hint">Appearance</span><div class="seg" id="segTheme"><button data-v="dark" class="on">Night</button><button data-v="light">Blush</button><button data-v="auto">Auto</button></div></div>
+</nav>
+
+<main>
+  <!-- Overview -->
+  <section class="page active" id="overview">
+    <div class="card hero"><div class="hero-title">FRIDAY is running</div><div class="hero-sub">Listening on this Mac since 7:40 am. She's in a good mood.</div>
+      <div class="hero-actions"><button class="btn large primary">Open FRIDAY</button><button class="btn large">Restart</button><button class="btn large">Stop</button></div></div>
+    <div class="tiles">
+      <div class="card tile"><span class="tile-label">Done today</span><span class="tile-value">14</span><span class="tile-note">Apps, notes, volume…</span></div>
+      <div class="card tile"><span class="tile-label">Conversations</span><span class="tile-value">9</span><span class="tile-note">31 questions heard</span></div>
+      <div class="card tile"><span class="tile-label">Reply delay</span><span class="tile-value">0.6 s</span><span class="tile-note">Average of last 20</span></div>
+      <div class="card tile"><span class="tile-label">Live session</span><span class="tile-value">11:20</span><span class="tile-note">Resumes on its own</span></div>
+      <div class="card tile"><span class="tile-label">Uptime</span><span class="tile-value">3 h 52 m</span><span class="tile-note">Port 8765</span></div>
+      <div class="card tile"><span class="tile-label">Battery</span><span class="tile-value">80%</span><span class="tile-note">Charging</span></div>
+      <div class="card tile"><span class="tile-label">CPU</span><span class="tile-value">7%</span><span class="tile-note">FRIDAY uses 2%</span></div>
+      <div class="card tile"><span class="tile-label">Memory</span><span class="tile-value">63%</span><span class="tile-note">FRIDAY uses 180 MB</span></div>
+    </div>
+    <div><h2>Live conversation</h2><div class="card convo"><div><div class="say-label">You</div><div class="say">Open Spotify and set the volume to thirty.</div></div><div><div class="say-label">Friday</div><div class="say">Done. Spotify's up and the volume's at thirty. Dance break optional.</div></div></div></div>
+    <div><h2>Services</h2><div class="card group">
+      <div class="row"><div class="row-main"><div class="row-title">Gemini Live</div><div class="row-sub">Voice and brain · Kore</div></div><span class="status"><span class="dot ok"></span>Connected</span></div>
+      <div class="row"><div class="row-main"><div class="row-title">Apple Calendar</div><div class="row-sub">Today's events</div></div><span class="status"><span class="dot warn"></span>Needs permission</span></div>
+      <div class="row"><div class="row-main"><div class="row-title">Reminders</div><div class="row-sub">Due today and done</div></div><span class="status"><span class="dot warn"></span>Needs permission</span></div>
+      <div class="row"><div class="row-main"><div class="row-title">Weather</div><div class="row-sub">Open-Meteo · Colombo</div></div><span class="status"><span class="dot ok"></span>26° · updated 2 min ago</span></div>
+      <div class="row off"><div class="row-main"><div class="row-title">Gmail <span class="badge soon">Next</span></div><div class="row-sub">Important unread, drafts</div></div><span class="status"><span class="dot"></span>Not connected</span></div>
+      <div class="row off"><div class="row-main"><div class="row-title">Telegram · WhatsApp <span class="badge soon">Soon</span></div><div class="row-sub">Send messages with your OK</div></div><span class="status"><span class="dot"></span>Not connected</span></div>
+    </div></div>
+  </section>
+
+  <!-- Personality -->
+  <section class="page" id="personality">
+    <div><h1>Personality</h1><p class="lede">How Friday talks to you. Changes apply from the next conversation.</p></div>
+    <div><h2>You</h2><div class="card group">
+      <div class="row"><div class="row-main"><div class="row-title">Your name</div><div class="row-sub">Used in greetings and the briefing</div></div><input class="field" value="Chamupathi" /></div>
+      <div class="row"><div class="row-main"><div class="row-title">She calls you</div></div><div class="seg"><button class="on">Your name</button><button>Boss</button><button>Nickname</button></div></div>
+    </div></div>
+    <div><h2>Humour and tone</h2><div class="card group">
+      <div class="row"><div class="row-main"><div class="row-title">Humour</div><div class="row-sub">Never when you're stressed or it's urgent</div></div><div class="seg"><button>Off</button><button>A little</button><button class="on">Plenty</button></div></div>
+      <div class="row"><div class="row-main"><div class="row-title">Supportive nudges</div><div class="row-sub">Cheers wins, nudges you kindly when you procrastinate</div></div><button class="switch on" aria-pressed="true"></button></div>
+      <div class="row"><div class="row-main"><div class="row-title">Reply length</div></div><div class="seg"><button class="on">Short</button><button>Normal</button><button>Detailed</button></div></div>
+    </div></div>
+    <div><h2>Extra instructions</h2><textarea class="field card">I'm doing my SDGP project this term. Keep me honest about deadlines, and remind me to drink water when I've been working for ages.</textarea><p class="note">Added to Friday's brief, like Cyno's Instructions.</p></div>
+  </section>
+
+  <!-- Voice -->
+  <section class="page" id="voice">
+    <div><h1>Voice</h1><p class="lede">How Friday hears and speaks. Saved on this Mac. Restart FRIDAY to apply.</p></div>
+    <div><h2>Online · Gemini Live</h2><div class="card group">
+      <div class="row"><div class="row-main"><div class="row-title">API key</div><div class="row-sub">Stored in .env on this Mac only</div></div><span class="status">•••• •••• 7Qk2</span><button class="btn">Change</button></div>
+      <div class="row"><div class="row-main"><div class="row-title">Voice</div><div class="row-sub">Female voices from Gemini</div></div><select class="field"><option>Kore · warm, clear</option><option>Aoede · bright</option><option>Leda · youthful</option><option>Zephyr · soft</option></select><button class="btn">Hear it</button></div>
+      <div class="row"><div class="row-main"><div class="row-title">Model</div><div class="row-sub">Newest native-audio model when left on Auto</div></div><select class="field"><option>Auto (newest)</option></select></div>
+    </div></div>
+    <div><h2>Talking</h2><div class="card group">
+      <div class="row"><div class="row-main"><div class="row-title">Push-to-talk shortcut</div></div><span class="status">⌥ Space</span><button class="btn">Change</button></div>
+      <div class="row"><div class="row-main"><div class="row-title">Back to Today after</div><div class="row-sub">Seconds of quiet before the window settles</div></div><input class="field" style="min-width:80px;width:80px" value="15" /></div>
+      <div class="row off"><div class="row-main"><div class="row-title">Wake word "Hey Friday" <span class="badge soon">Soon</span></div><div class="row-sub">Runs on this Mac, nothing is sent until you say it</div></div><button class="switch"></button></div>
+      <div class="row off"><div class="row-main"><div class="row-title">Private mode <span class="badge soon">Soon</span></div><div class="row-sub">Offline voice on this Mac (Whisper + Kokoro), like Cyno</div></div><button class="switch"></button></div>
+    </div></div>
+  </section>
+
+  <!-- Today -->
+  <section class="page" id="today">
+    <div><h1>Today &amp; briefing</h1><p class="lede">What the Today screen shows and how your mornings start.</p></div>
+    <div><h2>Morning briefing</h2><div class="card group">
+      <div class="row"><div class="row-main"><div class="row-title">Play it on the first open each morning</div><div class="row-sub">A 30–40 second rundown: first event, weather, reminders, one joke</div></div><button class="switch on"></button></div>
+      <div class="row"><div class="row-main"><div class="row-title">Earliest time</div></div><input class="field" type="time" value="06:30" style="min-width:110px" /></div>
+      <div class="row"><div class="row-main"><div class="row-title">Start FRIDAY when I log in</div></div><button class="switch on"></button></div>
+      <div class="row"><div class="row-main"><div class="row-title">Preview</div><div class="row-sub">Hear today's briefing now</div></div><button class="btn">Play briefing</button></div>
+    </div></div>
+    <div><h2>Today screen</h2><div class="card group">
+      <div class="row"><div class="row-main"><div class="row-title">Weather city</div></div><input class="field" value="Colombo" /></div>
+      <div class="row"><div class="row-main"><div class="row-title">Calendar</div></div><button class="switch on"></button></div>
+      <div class="row"><div class="row-main"><div class="row-title">Reminders</div></div><button class="switch on"></button></div>
+      <div class="row"><div class="row-main"><div class="row-title">Your Mac</div></div><button class="switch on"></button></div>
+      <div class="row"><div class="row-main"><div class="row-title">Inbox</div></div><button class="switch on"></button></div>
+    </div></div>
+  </section>
+
+  <!-- Connections -->
+  <section class="page" id="connections">
+    <div><h1>Connections</h1><p class="lede">Apps Friday can read from or act in. Each one asks you first.</p></div>
+    <div class="card group">
+      <div class="row"><div class="row-main"><div class="row-title">Apple Calendar</div><div class="row-sub">Includes Google or iCloud calendars synced to this Mac</div></div><span class="status"><span class="dot warn"></span>Not allowed</span><button class="btn primary">Allow</button></div>
+      <div class="row"><div class="row-main"><div class="row-title">Reminders</div><div class="row-sub">Read and add reminders</div></div><span class="status"><span class="dot warn"></span>Not allowed</span><button class="btn primary">Allow</button></div>
+      <div class="row off"><div class="row-main"><div class="row-title">Gmail <span class="badge soon">Next</span></div><div class="row-sub">Important unread on Today, drafts you approve</div></div><button class="btn" disabled>Connect</button></div>
+      <div class="row off"><div class="row-main"><div class="row-title">Telegram <span class="badge soon">Soon</span></div><div class="row-sub">Your own account, via Telegram's official API</div></div><button class="btn" disabled>Connect</button></div>
+      <div class="row off"><div class="row-main"><div class="row-title">WhatsApp <span class="badge soon">Soon</span></div><div class="row-sub">Sends through the WhatsApp app on this Mac</div></div><button class="btn" disabled>Set up</button></div>
+    </div>
+    <div class="callout">Reading WhatsApp chats needs an unofficial client that breaks WhatsApp's terms and can get an account banned. It will stay off unless you turn it on yourself.</div>
+  </section>
+
+  <!-- Safety -->
+  <section class="page" id="safety">
+    <div><h1>Mac &amp; safety</h1><p class="lede">What Friday is allowed to do on this Mac.</p></div>
+    <div><h2>Always</h2><div class="card group">
+      <div class="row"><div class="row-main"><div class="row-title">Ask before sending, deleting or paying</div><div class="row-sub">Friday reads it back and waits for your yes. This can't be turned off.</div></div><button class="switch on locked" disabled></button></div>
+    </div></div>
+    <div><h2>Abilities</h2><div class="card group">
+      <div class="row"><div class="row-main"><div class="row-title">Open and quit apps</div></div><button class="switch on"></button></div>
+      <div class="row"><div class="row-main"><div class="row-title">Volume</div></div><button class="switch on"></button></div>
+      <div class="row"><div class="row-main"><div class="row-title">Apple Notes</div><div class="row-sub">Create notes</div></div><button class="switch on"></button></div>
+      <div class="row"><div class="row-main"><div class="row-title">Reminders</div><div class="row-sub">Add reminders</div></div><button class="switch on"></button></div>
+      <div class="row"><div class="row-main"><div class="row-title">Web search</div></div><button class="switch on"></button></div>
+      <div class="row off"><div class="row-main"><div class="row-title">See my screen <span class="badge soon">Soon</span></div><div class="row-sub">Only when you ask "what's on my screen?"</div></div><button class="switch"></button></div>
+    </div></div>
+    <div><h2>Recent actions</h2><div class="card group actions-list">
+      <div class="row"><div class="row-main"><div class="row-title">Opened Spotify</div></div><span class="status ok">Done · 11:41</span></div>
+      <div class="row"><div class="row-main"><div class="row-title">Set volume to 30%</div></div><span class="status ok">Done · 11:41</span></div>
+      <div class="row"><div class="row-main"><div class="row-title">Note "SDGP standup"</div></div><span class="status ok">Done · 11:43</span></div>
+    </div></div>
+  </section>
+
+  <!-- Memory -->
+  <section class="page" id="memory">
+    <div><h1>Memory <span class="badge soon" style="vertical-align:middle">Soon</span></h1><p class="lede">Things you've asked Friday to remember. She uses them in conversations and briefings. You can edit or forget any of them.</p></div>
+    <div class="card group">
+      <div class="row off"><div class="row-main"><div class="row-title">Amma's birthday is 14 March</div><div class="row-sub">Remembered 2 Nov</div></div><button class="btn" disabled>Forget</button></div>
+      <div class="row off"><div class="row-main"><div class="row-title">Prefers standup notes in Apple Notes</div><div class="row-sub">Remembered 18 Nov</div></div><button class="btn" disabled>Forget</button></div>
+    </div>
+  </section>
+
+  <!-- Activity -->
+  <section class="page" id="activity">
+    <div><h1>Activity</h1><p class="lede">Live server log.</p></div>
+    <div class="card log">11:40:58  INFO  session  Gemini Live connected · gemini-…-native-audio · Kore
+11:41:02  INFO  tool     open_app {"name":"Spotify"} → ok
+11:41:03  INFO  tool     set_volume {"level":30} → ok
+11:43:10  INFO  tool     create_note {"title":"SDGP standup"} → ok
+11:50:41  INFO  session  GoAway, resuming with saved handle
+11:50:42  INFO  session  resumed</div>
+  </section>
+</main>
+<p class="sample">Preview · sample data, nothing here changes settings yet</p>
+<script>
+  document.querySelectorAll('.nav-item').forEach((b) => b.onclick = () => {
+    document.querySelectorAll('.nav-item').forEach((x) => x.classList.toggle('active', x === b));
+    document.querySelectorAll('.page').forEach((p) => p.classList.toggle('active', p.id === b.dataset.page));
+  });
+  document.querySelectorAll('.seg').forEach((s) => s.onclick = (e) => { const b = e.target.closest('button'); if (!b) return; s.querySelectorAll('button').forEach((x) => x.classList.toggle('on', x === b));
+    if (s.id === 'segTheme') document.documentElement.dataset.theme = b.dataset.v === 'auto' ? (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light') : b.dataset.v; });
+  document.querySelectorAll('.switch:not(.locked)').forEach((s) => s.onclick = () => s.classList.toggle('on'));
+</script>
+</body>
+</html>

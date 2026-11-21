@@ -1,0 +1,48 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>FRIDAY dev harness</title>
+<h1>FRIDAY dev harness</h1>
+<p>Status: <span id="status">disconnected</span> | state: <span id="state">-</span> | provider: <span id="provider">-</span></p>
+<p>
+  <button id="connect">Connect</button>
+  <button id="mic">Mic on</button>
+  <button id="interrupt">Interrupt</button>
+</p>
+<p>
+  <input id="text" size="50" placeholder="type a message">
+  <button id="send">Send</button>
+</p>
+<p>Input level <meter id="inlvl" min="0" max="1" value="0"></meter>
+   Output level <meter id="outlvl" min="0" max="1" value="0"></meter></p>
+<pre id="log" style="height:300px;overflow:auto;border:1px solid #888"></pre>
+<script type="module">
+import { FridayAudio, FridaySocket } from './audio.js';
+const $ = (id) => document.getElementById(id);
+const log = (s) => { const el = $('log'); el.textContent += s + '\n'; el.scrollTop = el.scrollHeight; };
+
+const sock = new FridaySocket();
+const audio = new FridayAudio({ onChunk: (buf) => sock.sendAudio(buf) });
+
+sock.on('open', () => { $('status').textContent = 'connected'; log('socket open'); });
+sock.on('close', () => { $('status').textContent = 'disconnected'; log('socket closed'); });
+sock.on('ready', (m) => { $('provider').textContent = m.provider + ' / ' + m.voice; log(JSON.stringify(m)); });
+sock.on('state', (m) => { $('state').textContent = m.state; log('state: ' + m.state); });
+sock.on('transcript', (m) => log(`${m.role}${m.final ? ' (final)' : ''}: ${m.text}`));
+sock.on('tool', (m) => log(`tool ${m.name} ${m.status} ${JSON.stringify(m.args)} ${m.result}`));
+sock.on('interrupted', () => { audio.stop(); log('interrupted'); });
+sock.on('error', (m) => log('ERROR: ' + m.message));
+sock.onAudio((buf) => audio.play(buf));
+
+$('connect').onclick = () => { sock.connect(); };
+$('mic').onclick = async () => {
+  try {
+    if (audio.micOn) { audio.stopMic(); sock.setMic(false); $('mic').textContent = 'Mic on'; }
+    else { await audio.startMic(); sock.setMic(true); $('mic').textContent = 'Mic off'; }
+  } catch (e) { log('mic error: ' + e.message); }
+};
+$('interrupt').onclick = () => { audio.stop(); sock.interrupt(); };
+const send = () => { const v = $('text').value.trim(); if (v) { sock.sendText(v); $('text').value = ''; } };
+$('send').onclick = send;
+$('text').onkeydown = (e) => { if (e.key === 'Enter') send(); };
+setInterval(() => { $('inlvl').value = audio.inputLevel; $('outlvl').value = audio.outputLevel; }, 50);
+</script>

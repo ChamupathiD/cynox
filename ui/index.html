@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>FRIDAY</title>
+  <link rel="stylesheet" href="theme.css" />
+  <link rel="stylesheet" href="friday.css" />
+  <link rel="stylesheet" href="today.css" />
+</head>
+<body class="theme-night">
+  <canvas id="stage" aria-hidden="true"></canvas>
+  <canvas id="brain" aria-hidden="true"></canvas>
+
+  <div class="shell">
+    <header class="topbar">
+      <span class="brand">FRIDAY</span>
+      <span class="pills">
+        <span class="pill" id="engine" hidden></span>
+        <span class="pill" id="status"><span class="dot"></span><span id="statusLabel">Connecting</span></span>
+        <button class="pill btn-icon" id="btnTheme" aria-label="Switch to night theme" title="Night theme">
+          <svg viewBox="0 0 24 24"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/></svg>
+        </button>
+        <button class="pill btn-icon" id="btnCompact" aria-label="Compact mode" title="Compact mode">
+          <svg viewBox="0 0 24 24"><path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5"/></svg>
+        </button>
+      </span>
+    </header>
+
+    <section class="view-today" id="today" aria-label="Today">
+      <div class="hero">
+        <div>
+          <h1 id="headline">Getting your day together…</h1>
+          <p class="num" id="dateline"></p>
+          <button class="brief" id="btnBrief"><i><svg class="ico" viewBox="0 0 24 24" style="width:15px;height:15px"><path d="M8 5l11 7-11 7z" fill="currentColor" stroke="none"/></svg></i><span id="briefLabel">Play my morning</span></button>
+        </div>
+      </div>
+      <div class="grid">
+        <div class="tile wide" id="tEvents"><h3>Today</h3><div class="skeleton"></div><div class="skeleton"></div></div>
+        <div class="tile" id="tWeather"><h3>Weather</h3><div class="skeleton"></div></div>
+        <div class="tile" id="tReminders"><h3>Reminders</h3><div class="skeleton"></div></div>
+        <div class="tile" id="tInbox"><h3>Inbox</h3><div class="skeleton"></div></div>
+        <div class="tile" id="tMac"><h3>Your Mac</h3><div class="skeleton"></div></div>
+      </div>
+    </section>
+
+    <div class="space" id="space"></div>
+
+    <section class="home" id="home">
+      <h1 class="line">Hi, I'm Friday.</h1>
+      <p class="sub" id="homeSub">Tap to talk, or try one of these.</p>
+      <div class="chips" id="chips"></div>
+    </section>
+
+    <section class="talk" id="talk" hidden>
+      <p class="line" id="caption" aria-live="polite"></p>
+      <div class="you" id="you"></div>
+    </section>
+
+    <ol class="acts" id="acts" aria-label="What Friday did"></ol>
+
+    <footer class="dock">
+      <form class="ask glass" id="askForm" autocomplete="off">
+        <input id="askInput" type="text" placeholder="Type to Friday" aria-label="Type a message to Friday" />
+        <button type="submit" class="send" aria-label="Send" id="btnSend">
+          <svg viewBox="0 0 24 24"><path d="M5 12h13M13 6l6 6-6 6"/></svg>
+        </button>
+      </form>
+      <button class="glass talk-btn" id="btnTalk" aria-pressed="false">
+        <svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>
+        <span id="talkLabel">Tap to talk</span>
+      </button>
+    </footer>
+  </div>
+
+  <div class="card-wrap" id="confirm" hidden>
+    <div class="card" role="dialog" aria-labelledby="confirmTitle">
+      <h2 id="confirmTitle">Needs your OK</h2>
+      <p id="confirmText"></p>
+      <div class="card-actions">
+        <button class="glass primary" id="btnYes">Yes, do it</button>
+        <button class="glass" id="btnNo">Cancel</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="toast" id="toast" role="status"></div>
+
+  <script src="scene/particles.js"></script>
+  <script src="scene/brain.js"></script>
+  <script type="module" src="app.js"></script>
+</body>
+</html>

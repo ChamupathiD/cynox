@@ -1,0 +1,45 @@
+/* Preview-only styles for the dashboard layouts (sample data). Builds on theme.css + friday.css. */
+.tile { border-radius: 22px; padding: 16px 18px; background: var(--glass); border: 1px solid var(--glass-edge);
+  backdrop-filter: blur(26px) saturate(140%); -webkit-backdrop-filter: blur(26px) saturate(140%); box-shadow: inset 0 1px 0 rgba(255,255,255,.06); min-width: 0; }
+.tile h3 { font-size: 12px; font-weight: 600; letter-spacing: .04em; color: var(--muted); margin-bottom: 10px; display: flex; justify-content: space-between; align-items: baseline; }
+.tile h3 a { color: var(--accent); font-weight: 500; text-decoration: none; letter-spacing: 0; }
+.num { font-variant-numeric: tabular-nums; }
+.big { font-size: 34px; font-weight: 300; letter-spacing: -.02em; line-height: 1; }
+.mid { font-size: 15px; }
+.muted { color: var(--muted); }
+.ico { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+
+.greet h2 { font-size: 26px; font-weight: 300; letter-spacing: -.02em; }
+.greet p { color: var(--muted); font-size: 14px; margin-top: 4px; }
+.brief { display: flex; align-items: center; gap: 12px; margin-top: 14px; width: 100%; height: 50px; padding: 0 18px 0 8px; border-radius: 999px; font-size: 15px; font-weight: 500;
+  border: 1.5px solid rgba(var(--accent-rgb), .8); background: rgba(var(--accent-rgb), .1); color: var(--text); }
+.brief i { width: 34px; height: 34px; border-radius: 50%; background: var(--accent); display: grid; place-items: center; color: #2b0c1f; }
+.brief span { flex: 1; text-align: left; } .brief small { color: var(--muted); font-weight: 400; }
+
+.weather { display: flex; align-items: center; gap: 14px; }
+.weather .ico { width: 40px; height: 40px; stroke: var(--accent); stroke-width: 1.4; }
+.weather .rain { margin-top: 10px; font-size: 13px; color: var(--muted); }
+
+.events { list-style: none; display: flex; flex-direction: column; }
+.events li { display: grid; grid-template-columns: 52px 1fr; gap: 10px; padding: 9px 0; border-top: 1px solid rgba(var(--accent-rgb), .12); }
+.events li:first-child { border-top: 0; padding-top: 0; }
+.events time { font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; padding-top: 1px; }
+.events b { font-weight: 500; font-size: 15px; display: block; } .events small { color: var(--muted); font-size: 12.5px; }
+.events li.now b { color: var(--accent); }
+.soon { display: inline-block; margin-top: 4px; font-size: 12px; padding: 2px 9px; border-radius: 999px; background: rgba(var(--accent-rgb), .16); color: var(--accent); }
+
+.checks { list-style: none; display: flex; flex-direction: column; gap: 8px; font-size: 14px; }
+.checks li { display: flex; gap: 10px; align-items: center; }
+.checks li::before { content: ""; width: 15px; height: 15px; border-radius: 50%; border: 1.5px solid rgba(var(--accent-rgb), .7); flex: none; }
+.checks li.done { color: var(--muted); text-decoration: line-through; } .checks li.done::before { background: var(--accent); }
+
+.vitals { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
+.vital b { display: block; font-size: 20px; font-weight: 400; font-variant-numeric: tabular-nums; }
+.vital span { font-size: 12px; color: var(--muted); }
+.bar { height: 4px; border-radius: 2px; background: rgba(var(--accent-rgb), .15); margin-top: 6px; overflow: hidden; }
+.bar i { display: block; height: 100%; background: var(--accent); border-radius: 2px; }
+
+.mail { list-style: none; display: flex; flex-direction: column; gap: 8px; font-size: 14px; }
+.mail li { display: flex; gap: 8px; } .mail b { font-weight: 500; white-space: nowrap; } .mail span { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tag { font-size: 11px; color: var(--muted); border: 1px solid var(--glass-edge); border-radius: 999px; padding: 1px 8px; margin-left: 6px; font-weight: 500; letter-spacing: 0; }
+.sample { position: fixed; left: 50%; bottom: 8px; transform: translateX(-50%); z-index: 40; font-size: 11px; color: var(--muted); }

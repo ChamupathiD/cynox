@@ -6,5 +6,7 @@ node_modules/
 .DS_Store
 token*.json
 credentials*.json
+*.egg-info/
+data/
 .claude/
 CLAUDE.md
