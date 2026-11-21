@@ -31,14 +31,29 @@ def test_envfile_preserves_comments(env):
     assert "# FOO=" in env.read_text() and "FOO" not in envfile.read()
 
 
-def test_key_validation_and_masking(env):
+def test_key_validation_and_masking(env, monkeypatch):
+    monkeypatch.setattr(envfile, "check_key", lambda k, timeout=6.0: "ok")
     api = app.Api()
     assert api.key_status() == {"set": False, "masked": ""}
     bad = api.set_key("nope")
-    assert bad["ok"] is False and "AIza" in bad["error"]
+    assert bad["ok"] is False and "API key" in bad["error"]
+    assert api.set_key("has space " + "x" * 30)["ok"] is False
     r = api.set_key(KEY)
-    assert r["set"] and r["masked"] == "•••• 7Qk2" and r["restart_needed"] is False
+    assert r["set"] and r["masked"] == "•••• 7Qk2" and r["restart_needed"] is False and r["verified"] is True
     assert KEY not in json.dumps(api.key_status())
+
+
+def test_new_style_keys_accepted_and_google_rejection(env, monkeypatch):
+    api = app.Api()
+    new_style = "AQ.Ab8RN6" + "y" * 40 + "45kA"  # AI Studio keys don't all start with AIza any more
+    monkeypatch.setattr(envfile, "check_key", lambda k, timeout=6.0: "ok")
+    assert api.set_key(new_style)["ok"] is True
+    monkeypatch.setattr(envfile, "check_key", lambda k, timeout=6.0: "invalid")
+    r = api.set_key("z" * 39)
+    assert r["ok"] is False and "isn't valid" in r["error"]
+    assert api.key_status()["masked"] == "•••• 45kA"  # the bad key didn't overwrite the good one
+    monkeypatch.setattr(envfile, "check_key", lambda k, timeout=6.0: "unknown")
+    assert api.set_key("w" * 39)["verified"] is False  # offline: saved, just not verified
 
 
 def test_settings_merge_and_city_clears_coords(env):

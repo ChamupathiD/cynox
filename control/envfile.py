@@ -74,4 +74,23 @@ def mask(key: str) -> str:
 
 
 def looks_like_google_key(key: str) -> bool:
-    return key.startswith("AIza") and len(key) >= 30 and not re.search(r"\s", key)
+    """Shape check only. Google has issued keys in more than one format (older ones start with
+    "AIza"; newer AI Studio keys don't), so the real test is asking Google: see check_key()."""
+    return 20 <= len(key) <= 200 and key.isprintable() and not re.search(r"\s", key)
+
+
+def check_key(key: str, timeout: float = 6.0) -> str:
+    """Ask the Gemini API whether the key works: "ok", "invalid", or "unknown" (offline, rate-limited…).
+    The key goes in a header, never in the URL."""
+    import httpx
+
+    try:
+        r = httpx.get("https://generativelanguage.googleapis.com/v1beta/models",
+                      headers={"x-goog-api-key": key}, params={"pageSize": 1}, timeout=timeout)
+    except httpx.HTTPError:
+        return "unknown"
+    if r.status_code == 200:
+        return "ok"
+    if r.status_code in (400, 401, 403) and ("API_KEY_INVALID" in r.text or "API key not valid" in r.text or r.status_code == 401):
+        return "invalid"
+    return "unknown"

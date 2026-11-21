@@ -532,11 +532,14 @@ class Api:
     def set_key(self, key: str) -> dict:
         key = (key or "").strip()
         if not envfile.looks_like_google_key(key):
-            return {"ok": False, "error": "That doesn't look like a Google API key; it should start with AIza and be about 39 characters."}
+            return {"ok": False, "error": "That doesn't look like an API key. Copy the whole key from Google AI Studio and paste it again."}
+        verdict = envfile.check_key(key)
+        if verdict == "invalid":
+            return {"ok": False, "error": "Google says that key isn't valid. Check you copied all of it, or create a new one in AI Studio."}
         envfile.write({"GEMINI_API_KEY": key})
         self._models_cache = None
         running = self._child_alive() or self._fetch_stats() is not None
-        return {**self.key_status(), "ok": True, "restart_needed": running}
+        return {**self.key_status(), "ok": True, "verified": verdict == "ok", "restart_needed": running}
 
     # -- voices / models --
 
