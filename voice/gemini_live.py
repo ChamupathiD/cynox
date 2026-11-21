@@ -138,6 +138,9 @@ class GeminiLiveProvider(VoiceProvider):
 
     # ---- VoiceProvider ------------------------------------------------
     async def start(self) -> None:
+        from core.mcp_hub import hub as plugin_hub
+
+        await plugin_hub.wait_started()  # a session opened right at boot should still see plug-in tools
         if not self.model:
             self.model = await resolve_model(self.client)
         log.info("connecting: model=%s voice=%s", self.model, self.voice)

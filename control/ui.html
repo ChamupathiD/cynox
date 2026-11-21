@@ -106,6 +106,7 @@
   <button class="nav-item" data-page="voice"><svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>Voice</button>
   <button class="nav-item" data-page="today"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>Today &amp; briefing</button>
   <button class="nav-item" data-page="connections"><svg viewBox="0 0 24 24"><path d="M9 15l6-6M10.5 6.5l1.8-1.8a4 4 0 0 1 5.7 5.7l-1.8 1.8M13.5 17.5l-1.8 1.8a4 4 0 0 1-5.7-5.7l1.8-1.8"/></svg>Connections</button>
+  <button class="nav-item" data-page="plugins"><svg viewBox="0 0 24 24"><path d="M9 3v4M15 3v4M7 7h10v4a5 5 0 0 1-10 0zM12 16v5"/></svg>Plug-ins</button>
   <button class="nav-item" data-page="safety"><svg viewBox="0 0 24 24"><path d="M12 3l8 3v6c0 4.5-3.4 8-8 9-4.6-1-8-4.5-8-9V6z"/><path d="M8.5 12l2.5 2.5 4.5-5"/></svg>Mac &amp; safety</button>
   <button class="nav-item" data-page="memory"><svg viewBox="0 0 24 24"><path d="M6 4h12v16l-6-4-6 4z"/></svg>Memory</button>
   <button class="nav-item" data-page="activity"><svg viewBox="0 0 24 24"><path d="M3 12h4l3-8 4 16 3-8h4"/></svg>Activity</button>
@@ -188,6 +189,17 @@
       <div class="row"><div class="row-main"><div class="row-title">Start FRIDAY when I log in</div><div class="row-sub">Runs quietly in the background</div></div><button class="switch" data-key="start_at_login" aria-label="Start at login"></button></div>
       <div class="row"><div class="row-main"><div class="row-title">Hear today's briefing now</div></div><button class="btn" data-act="brief">Play briefing</button></div>
     </div></div>
+    <div><h2 style="display:flex;justify-content:space-between;align-items:baseline">Routines <button class="btn" id="btnNewRoutine" style="font-size:12px;padding:4px 10px">New routine</button></h2>
+      <div class="card group" id="routines"><div class="empty-row">Loading…</div></div>
+      <div class="card group keyedit" id="routineEdit" style="margin-top:10px;flex-direction:column;align-items:stretch;padding:14px 16px;gap:10px">
+        <input class="field" id="rName" placeholder="Name, e.g. Gym nudge" maxlength="60" />
+        <input class="field" id="rPrompt" placeholder="What Friday should do, e.g. Remind me to pack my gym bag" maxlength="300" />
+        <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><input class="field" id="rTime" type="time" value="07:30" style="min-width:120px" />
+          <div class="seg" id="rDays"><button data-v="mon" class="on">M</button><button data-v="tue" class="on">T</button><button data-v="wed" class="on">W</button><button data-v="thu" class="on">T</button><button data-v="fri" class="on">F</button><button data-v="sat">S</button><button data-v="sun">S</button></div>
+          <span style="flex:1"></span><button class="btn" id="rCancel">Cancel</button><button class="btn primary" id="rSave">Save routine</button></div>
+      </div>
+      <p class="note">Friday runs these on the days and times you pick, even if her window is closed.</p></div>
+    <div><h2>Coming up</h2><div class="card group" id="upcoming"><div class="empty-row">No timers or reminders. Say "remind me to…" and they'll show here.</div></div></div>
     <div><h2>Today screen</h2><div class="card group">
       <div class="row"><div class="row-main"><div class="row-title">Weather city</div></div><input class="field" data-key="city" maxlength="60" /></div>
       <div class="row"><div class="row-main"><div class="row-title">Calendar</div></div><button class="switch" data-key="tiles.calendar" aria-label="Calendar tile"></button></div>
@@ -222,6 +234,8 @@
       <div class="row"><div class="row-main"><div class="row-title">Volume</div></div><button class="switch" data-key="tools.volume" aria-label="Volume"></button></div>
       <div class="row"><div class="row-main"><div class="row-title">Apple Notes</div><div class="row-sub">Create notes</div></div><button class="switch" data-key="tools.notes" aria-label="Notes"></button></div>
       <div class="row"><div class="row-main"><div class="row-title">Reminders</div><div class="row-sub">Read and add reminders</div></div><button class="switch" data-key="tools.reminders" aria-label="Reminders"></button></div>
+      <div class="row"><div class="row-main"><div class="row-title">Memory</div><div class="row-sub">Remember and recall things you tell her</div></div><button class="switch" data-key="tools.memory" aria-label="Memory"></button></div>
+      <div class="row"><div class="row-main"><div class="row-title">Music &amp; media</div><div class="row-sub">Spotify, Apple Music, YouTube, YouTube Music and radio</div></div><button class="switch" data-key="tools.media" aria-label="Media"></button></div>
       <div class="row"><div class="row-main"><div class="row-title">Web search</div><div class="row-sub">Google Search through Gemini</div></div><button class="switch" data-key="tools.search" aria-label="Web search"></button></div>
       <div class="row off"><div class="row-main"><div class="row-title">See my screen <span class="badge soon">Soon</span></div><div class="row-sub">Only when you ask "what's on my screen?"</div></div><button class="switch" disabled aria-label="Screen"></button></div>
     </div></div>
@@ -230,8 +244,21 @@
 
   <!-- Memory -->
   <section class="page" id="memory">
-    <div><h1>Memory <span class="badge soon" style="vertical-align:middle">Soon</span></h1><p class="lede">Things you've asked Friday to remember. She'll use them in conversations and briefings, and you'll be able to edit or forget any of them here.</p></div>
-    <div class="card group"><div class="empty-row">Memory arrives in a later step. Until then, Friday forgets everything when a conversation ends, like a goldfish with excellent manners.</div></div>
+    <div><h1>Memory</h1><p class="lede">Things Friday remembers about you. She uses them in conversations and briefings. Pinned ones are always in her head.</p></div>
+    <div style="display:flex;gap:10px"><input class="field" id="memSearch" placeholder="Search memories" style="flex:1" /><input class="field" id="memNew" placeholder="Add something for her to remember" style="flex:2" maxlength="500" /><button class="btn primary" id="memAdd">Add</button></div>
+    <div class="card group" id="memList"><div class="empty-row">Loading…</div></div>
+    <p class="note">She never stores passwords, bank or health details. Say "forget that" any time.</p>
+  </section>
+
+  <!-- Plug-ins -->
+  <section class="page" id="plugins">
+    <div><h1>Plug-ins</h1><p class="lede">Ready-made MCP servers that give Friday new skills, from Mail and Messages to your browser and files. Turning one on starts it inside FRIDAY.</p></div>
+    <div class="card group" id="pluginList"><div class="empty-row">Loading…</div></div>
+    <div><h2>Add your own</h2><div class="card group" style="padding:14px 16px;display:flex;flex-direction:column;gap:10px">
+      <div style="display:flex;gap:10px"><input class="field" id="pName" placeholder="Name, e.g. notion" style="flex:1" maxlength="40" /><input class="field" id="pCmd" placeholder="Command, e.g. npx" style="flex:1" /></div>
+      <input class="field" id="pArgs" placeholder="Arguments, separated by spaces" />
+      <div style="display:flex;justify-content:flex-end"><button class="btn primary" id="pAdd">Add plug-in</button></div>
+    </div><p class="note">Only add servers you trust: a plug-in can see what Friday sends it. Anything that sends, deletes or posts still needs your yes.</p></div>
   </section>
 
   <!-- Activity -->
@@ -264,6 +291,14 @@ function mockApi() {
     models: async () => ['auto'], preview_voice: async () => ({ ok: false, error: "Couldn't preview that voice: no API key yet." }),
     logs: async (since) => ({ lines: since ? [] : ['11:40:58  INFO  session  connected (mock)', '11:41:02  INFO  tool  open_app {"name": "Spotify"} ok'], next: 2 }),
     recent_activity: async () => acts, open_path: async () => ({ ok: true }),
+    memory: async () => ({ items: [{ id: 1, text: "Amma's birthday is 14 March", created: '2026-11-02T10:00:00', pinned: true, source: 'user' }, { id: 2, text: 'Prefers standup notes in Apple Notes', created: '2026-11-18T10:00:00', pinned: false, source: 'friday' }] }),
+    memory_add: async () => ({ ok: true }), memory_update: async () => ({ ok: true }), memory_delete: async () => ({ ok: true }),
+    routines: async () => ({ items: [{ id: 'r1', name: 'Morning briefing', prompt: 'Give me my morning briefing.', time: '06:30', days: ['mon', 'tue', 'wed', 'thu', 'fri'], enabled: false }] }),
+    save_routine: async () => ({ ok: true }), delete_routine: async () => ({ ok: true }),
+    schedule: async () => ({ timers: [{ id: 't1', label: 'Pasta', fires_at: new Date(Date.now() + 6e5).toISOString() }], reminders: [{ id: 'm1', text: 'Call Amma', fires_at: new Date(Date.now() + 36e5).toISOString() }] }),
+    cancel_schedule: async () => ({ ok: true }),
+    plugins: async () => ({ items: [{ name: 'apple', preset: 'apple', enabled: true, status: 'ok', description: 'Mail, Messages, Contacts, Notes, Calendar, Maps, Shortcuts', tools: ['mail_search', 'messages_send', 'contacts_search'] }, { name: 'playwright', preset: 'playwright', enabled: false, status: 'off', description: 'Browser tasks in a real Chromium' }, { name: 'telegram', preset: 'telegram', enabled: true, status: 'error', error: 'Add TELEGRAM_API_ID and TELEGRAM_API_HASH first.', description: 'Your Telegram account' }] }),
+    set_plugin: async () => ({ ok: true }), add_plugin: async () => ({ ok: true }), remove_plugin: async () => ({ ok: true }),
   };
 }
 const call = async (name, ...args) => {
@@ -292,6 +327,9 @@ document.querySelectorAll('.nav-item').forEach((b) => b.onclick = () => {
   document.querySelectorAll('.page').forEach((p) => p.classList.toggle('active', p.id === page));
   if (page === 'safety') loadRecent();
   if (page === 'activity') pollLogs();
+  if (page === 'memory') loadMemory();
+  if (page === 'plugins') loadPlugins();
+  if (page === 'today') { loadRoutines(); loadUpcoming(); }
   if (page === 'connections' || page === 'overview') loadServices();
 });
 
@@ -495,6 +533,106 @@ async function pollLogs() {
   logTimer = setTimeout(pollLogs, 1500);
 }
 
+
+// ---------- list helpers (methods may return arrays or {items}) ----------
+const items = (r, ...keys) => Array.isArray(r) ? r : (r && (keys.map((k) => r[k]).find(Array.isArray))) || [];
+const DAY_NAMES = { mon: 'Mon', tue: 'Tue', wed: 'Wed', thu: 'Thu', fri: 'Fri', sat: 'Sat', sun: 'Sun' };
+const daysText = (d = []) => d.length === 7 ? 'Every day' : d.join() === 'mon,tue,wed,thu,fri' ? 'Weekdays' : d.join() === 'sat,sun' ? 'Weekends' : d.map((x) => DAY_NAMES[x] || x).join(', ');
+const whenText = (iso) => { const d = new Date(iso); const today = d.toDateString() === new Date().toDateString();
+  return (today ? 'Today ' : d.toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short' }) + ' ') + d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }); };
+
+// ---------- memory ----------
+let memTimer;
+async function loadMemory() {
+  const r = await call('memory', $('memSearch').value.trim(), 200);
+  const list = items(r, 'items', 'facts', 'memories');
+  $('memList').innerHTML = list.length ? list.map((m) => `<div class="row" data-mem="${m.id}">
+      <div class="row-main"><div class="row-title" contenteditable="true" spellcheck="false" data-memtext>${esc(m.text)}</div><div class="row-sub">${m.pinned ? 'Pinned · ' : ''}Remembered ${new Date(m.created).toLocaleDateString([], { day: 'numeric', month: 'short' })}${m.source === 'friday' ? ' · in conversation' : ''}</div></div>
+      <button class="btn" data-mempin="${m.pinned ? 0 : 1}">${m.pinned ? 'Unpin' : 'Pin'}</button><button class="btn" data-memdel>Forget</button></div>`).join('')
+    : `<div class="empty-row">${$('memSearch').value ? 'Nothing matches that.' : 'Nothing yet. Tell her "remember that…", or add something above.'}</div>`;
+}
+$('memSearch').addEventListener('input', () => { clearTimeout(memTimer); memTimer = setTimeout(loadMemory, 250); });
+$('memAdd').onclick = async () => { const t = $('memNew').value.trim(); if (!t) return; const r = await call('memory_add', t); if (r && r.ok !== false) { $('memNew').value = ''; toast('Friday will remember that'); loadMemory(); } };
+$('memNew').addEventListener('keydown', (e) => e.key === 'Enter' && $('memAdd').click());
+$('memList').addEventListener('click', async (e) => {
+  const row = e.target.closest('[data-mem]'); if (!row) return; const id = +row.dataset.mem;
+  if (e.target.closest('[data-memdel]')) { await call('memory_delete', id); toast('Forgotten'); loadMemory(); }
+  const pin = e.target.closest('[data-mempin]'); if (pin) { await call('memory_update', id, { pinned: pin.dataset.mempin === '1' }); loadMemory(); }
+});
+$('memList').addEventListener('focusout', async (e) => {
+  const t = e.target.closest('[data-memtext]'); if (!t) return;
+  const id = +t.closest('[data-mem]').dataset.mem, text = t.textContent.trim();
+  if (!text) { loadMemory(); return; }
+  const r = await call('memory_update', id, { text }); if (r && r.ok !== false) toast('Saved');
+});
+$('memList').addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.closest('[data-memtext]')) { e.preventDefault(); e.target.blur(); } });
+
+// ---------- routines and upcoming ----------
+async function loadRoutines() {
+  const list = items(await call('routines'), 'items', 'routines');
+  $('routines').innerHTML = list.length ? list.map((r) => `<div class="row" data-routine="${esc(r.id)}">
+      <div class="row-main"><div class="row-title">${esc(r.name)}</div><div class="row-sub">${esc(r.time)} · ${esc(daysText(r.days))} · "${esc(r.prompt)}"</div></div>
+      <button class="switch ${r.enabled ? 'on' : ''}" data-rtoggle aria-label="Turn ${esc(r.name)} on or off"></button><button class="btn" data-rdel>Delete</button></div>`).join('')
+    : '<div class="empty-row">No routines yet.</div>';
+  routineCache = list;
+}
+let routineCache = [];
+$('routines').addEventListener('click', async (e) => {
+  const row = e.target.closest('[data-routine]'); if (!row) return;
+  const r = routineCache.find((x) => String(x.id) === row.dataset.routine); if (!r) return;
+  if (e.target.closest('[data-rtoggle]')) { await call('save_routine', { ...r, enabled: !r.enabled }); loadRoutines(); }
+  if (e.target.closest('[data-rdel]')) { await call('delete_routine', r.id); toast(`Deleted "${r.name}"`); loadRoutines(); }
+});
+$('btnNewRoutine').onclick = () => { $('routineEdit').classList.add('show'); $('rName').focus(); };
+$('rCancel').onclick = () => $('routineEdit').classList.remove('show');
+$('rDays').onclick = (e) => { const b = e.target.closest('button'); if (b) b.classList.toggle('on'); };
+$('rSave').onclick = async () => {
+  const days = [...$('rDays').querySelectorAll('button.on')].map((b) => b.dataset.v);
+  const spec = { name: $('rName').value.trim(), prompt: $('rPrompt').value.trim(), time: $('rTime').value, days, enabled: true };
+  if (!spec.name || !spec.prompt || !days.length) { toast('Give it a name, what to do, and at least one day.', true); return; }
+  const r = await call('save_routine', spec);
+  if (r && r.ok !== false) { $('routineEdit').classList.remove('show'); $('rName').value = $('rPrompt').value = ''; toast('Routine saved'); loadRoutines(); }
+};
+async function loadUpcoming() {
+  const r = await call('schedule') || {};
+  const list = [...(r.timers || []).map((x) => ({ ...x, kind: 'timer' })), ...(r.reminders || []).map((x) => ({ ...x, kind: 'reminder' })), ...items(r, 'items')]
+    .filter((x) => x.fires_at).sort((a, b) => a.fires_at.localeCompare(b.fires_at));
+  $('upcoming').innerHTML = list.length ? list.map((x) => `<div class="row" data-sched="${esc(x.id)}"><div class="row-main"><div class="row-title">${esc(x.text || x.label || (x.kind === 'timer' ? 'Timer' : 'Reminder'))}</div><div class="row-sub">${x.kind === 'timer' ? 'Timer' : 'Reminder'} · ${esc(whenText(x.fires_at))}</div></div><button class="btn" data-scancel>Cancel</button></div>`).join('')
+    : `<div class="empty-row">No timers or reminders. Say "remind me to…" and they'll show here.</div>`;
+}
+$('upcoming').addEventListener('click', async (e) => { const row = e.target.closest('[data-sched]'); if (row && e.target.closest('[data-scancel]')) { await call('cancel_schedule', row.dataset.sched); loadUpcoming(); } });
+
+// ---------- plug-ins ----------
+const PSTATUS = { ok: ['ok', 'Running'], starting: ['', 'Starting…'], error: ['warn', 'Problem'], off: ['', 'Off'] };
+async function loadPlugins() {
+  const list = items(await call('plugins'), 'items', 'plugins');
+  $('pluginList').innerHTML = list.length ? list.map((pl) => {
+    const [cls, txt] = PSTATUS[pl.status] || PSTATUS.off;
+    const tools = (pl.tools || []).slice(0, 10).map((t) => `<span class="badge">${esc(t)}</span>`).join(' ');
+    return `<div class="row" data-plugin="${esc(pl.name)}" style="align-items:flex-start">
+      <div class="row-main"><div class="row-title">${esc(cap(pl.name))}${pl.preset ? '' : ' <span class="badge">Custom</span>'}</div>
+        <div class="row-sub">${esc(pl.description || [pl.command, ...(pl.args || [])].join(' '))}</div>
+        ${pl.error ? `<div class="row-sub warn" style="margin-top:4px">${esc(pl.error)}</div>` : ''}
+        ${tools ? `<div style="display:flex;flex-wrap:wrap;gap:4px;margin-top:8px">${tools}</div>` : ''}</div>
+      <span class="status" style="padding-top:2px">${pl.enabled ? statusHTML(cls, txt) : statusHTML('', 'Off')}</span>
+      <button class="switch ${pl.enabled ? 'on' : ''}" data-ptoggle aria-label="Turn ${esc(pl.name)} on or off"></button>
+      ${pl.preset ? '' : '<button class="btn" data-pdel>Remove</button>'}</div>`;
+  }).join('') : '<div class="empty-row">No plug-ins found.</div>';
+}
+const cap = (t) => String(t).charAt(0).toUpperCase() + String(t).slice(1);
+$('pluginList').addEventListener('click', async (e) => {
+  const row = e.target.closest('[data-plugin]'); if (!row) return; const name = row.dataset.plugin;
+  const tg = e.target.closest('[data-ptoggle]');
+  if (tg) { const on = !tg.classList.contains('on'); tg.classList.toggle('on', on); toast(on ? `Starting ${name}…` : `Turned off ${name}`); await call('set_plugin', name, { enabled: on }); setTimeout(loadPlugins, 1500); }
+  if (e.target.closest('[data-pdel]')) { await call('remove_plugin', name); loadPlugins(); }
+});
+$('pAdd').onclick = async () => {
+  const spec = { name: $('pName').value.trim(), command: $('pCmd').value.trim(), args: $('pArgs').value.trim() ? $('pArgs').value.trim().split(/\s+/) : [], env: {}, description: '' };
+  if (!spec.name || !spec.command) { toast('A plug-in needs a name and a command.', true); return; }
+  const r = await call('add_plugin', spec);
+  if (r && r.ok !== false) { $('pName').value = $('pCmd').value = $('pArgs').value = ''; toast('Plug-in added. Turn it on to start it.'); loadPlugins(); }
+};
+
 // ---------- boot ----------
 async function boot() {
   const r = await call('get_settings');
@@ -504,6 +642,7 @@ async function boot() {
   setInterval(loadStatus, 2000);
   setInterval(() => page === 'overview' && loadStats(), 3000);
   setInterval(() => (page === 'overview' || page === 'connections') && loadServices(), 15000);
+  setInterval(() => { if (page === 'plugins') loadPlugins(); if (page === 'today') loadUpcoming(); }, 5000);
 }
 if (MOCK) { api = mockApi(); boot(); }
 else if (window.pywebview && window.pywebview.api) { api = window.pywebview.api; boot(); }

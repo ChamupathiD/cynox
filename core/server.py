@@ -16,6 +16,7 @@ from fastapi.staticfiles import StaticFiles
 from starlette.types import Scope
 
 from core import protocol, settings
+from core.hub import hub
 from core.stats import stats
 from voice.base import VoiceProvider
 
@@ -139,6 +140,7 @@ async def ws_endpoint(ws: WebSocket) -> None:
 
     try:
         await provider.start()
+        hub.add(ws, provider)
         await ws.send_text(json.dumps(protocol.ready(provider.name, provider.voice, settings.load_settings()["name"])))
         pump = asyncio.create_task(pump_events())
         while True:
@@ -168,6 +170,7 @@ async def ws_endpoint(ws: WebSocket) -> None:
         with contextlib.suppress(Exception):
             await ws.send_text(json.dumps(protocol.error(str(exc))))
     finally:
+        hub.remove(ws)
         slog.info("client disconnected")
         await provider.close()
         if pump:
@@ -175,6 +178,34 @@ async def ws_endpoint(ws: WebSocket) -> None:
             with contextlib.suppress(BaseException):
                 await pump
 
+
+# memory + scheduler routes and the scheduler task (before the static mount, which catches everything)
+from mcp_servers.memory.api import router as memory_router  # noqa: E402
+from mcp_servers.scheduler.api import router as schedule_router  # noqa: E402
+from mcp_servers.scheduler.engine import scheduler  # noqa: E402
+
+app.include_router(memory_router)
+app.include_router(schedule_router)
+
+_prev_lifespan = app.router.lifespan_context
+
+
+@contextlib.asynccontextmanager
+async def _scheduler_lifespan(a: FastAPI):
+    scheduler.start()
+    try:
+        async with _prev_lifespan(a):
+            yield
+    finally:
+        await scheduler.stop()
+
+
+app.router.lifespan_context = _scheduler_lifespan
+
+# MCP plug-in hub: /api/plugins routes + launch/stop of configured MCP servers
+from core.plugins_api import install as install_plugins  # noqa: E402
+
+install_plugins(app)
 
 UI_DIR.mkdir(exist_ok=True)
 app.mount("/", NoCacheStatic(directory=str(UI_DIR), html=True), name="ui")

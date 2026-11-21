@@ -21,13 +21,35 @@ TOOL_GROUPS: dict[str, str] = {
     "create_note": "notes",
     "get_reminders": "reminders",
     "add_reminder": "reminders",
+    "set_timer": "reminders",
+    "remind_me": "reminders",
+    "list_schedule": "reminders",
+    "cancel": "reminders",
+    "create_routine": "reminders",
+    "list_routines": "reminders",
+    "delete_routine": "reminders",
+    "remember": "memory",
+    "recall": "memory",
+    "forget": "memory",
+    "media_control": "media",
+    "now_playing": "media",
+    "play_music": "media",
+    "play_youtube": "media",
+    "play_radio": "media",
+    "stop_radio": "media",
 }
+PLUGIN_GROUP_PREFIX = "plugin:"
 SWITCHED_OFF = "That ability is switched off in FRIDAY Control."
 
 
-def tool_enabled(name: str, settings: dict[str, Any] | None = None) -> bool:
+def tool_enabled(name: str, settings: dict[str, Any] | None = None, spec: "ToolSpec | None" = None) -> bool:
     group = TOOL_GROUPS.get(name)
     if group is None:
+        spec = spec or registry.tools.get(name)
+        if spec is not None and spec.group and spec.group.startswith(PLUGIN_GROUP_PREFIX):
+            from core.mcp_config import is_enabled
+
+            return is_enabled(spec.group[len(PLUGIN_GROUP_PREFIX):])  # plug-in tools follow their server's switch
         return True
     if settings is None:
         from core.settings import load_settings
@@ -43,6 +65,7 @@ class ToolSpec:
     params_schema: dict[str, Any]
     side_effect: SideEffect
     fn: Callable[..., Any]
+    group: str | None = None  # e.g. "plugin:gmail" for hub tools; native tools use TOOL_GROUPS instead
 
 
 @dataclass
@@ -53,6 +76,15 @@ class ToolRegistry:
         if spec.side_effect not in ("none", "local", "external"):
             raise ValueError(f"bad side_effect {spec.side_effect!r}")
         self.tools[spec.name] = spec
+
+    def unregister(self, name: str) -> None:
+        self.tools.pop(name, None)
+
+    def unregister_group(self, group: str) -> list[str]:
+        gone = [n for n, t in self.tools.items() if t.group == group]
+        for n in gone:
+            del self.tools[n]
+        return gone
 
     def get(self, name: str) -> ToolSpec | None:
         return self.tools.get(name)
@@ -65,8 +97,8 @@ class ToolRegistry:
 
             settings = load_settings()
         out = []
-        for spec in self.tools.values():
-            if not tool_enabled(spec.name, settings):
+        for spec in list(self.tools.values()):
+            if not tool_enabled(spec.name, settings, spec):
                 continue
             kwargs: dict[str, Any] = {"name": spec.name, "description": spec.description}
             if spec.params_schema.get("properties"):
@@ -87,7 +119,7 @@ class ToolRegistry:
         spec = self.get(name)
         if spec is None:
             return False, f"Unknown tool: {name}"
-        if not tool_enabled(name):
+        if not tool_enabled(name, None, spec):
             log.info("%s %s refused (switched off)", name, json.dumps(args, default=str)[:300])
             return False, SWITCHED_OFF
         try:
@@ -138,5 +170,8 @@ def load_tools() -> ToolRegistry:
     import core.confirm  # noqa: F401
     import mcp_servers.dashboard.tools  # noqa: F401
     import mcp_servers.mac_ctl.tools  # noqa: F401
+    import mcp_servers.media.tools  # noqa: F401
+    import mcp_servers.memory.tools  # noqa: F401
+    import mcp_servers.scheduler.tools  # noqa: F401
 
     return registry

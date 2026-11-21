@@ -72,6 +72,18 @@ Safety: always ask the user for a clear yes before anything that sends, deletes,
 
 Briefing: when asked for a morning briefing, a catch-up or a recap, call get_today_overview first, then speak for about 30 to 40 seconds: greet the user by name, mention the first or next event and when they should leave, the weather (and an umbrella if rain is likely), how many reminders are open, and finish with one encouraging line{" that is also a little funny" if settings.get("humour", "plenty") != "off" else ""}. Never invent events; only mention what the tool returned.
 """
+    out += (
+        "\nMemory: when the user shares a lasting personal fact or preference, offer to remember it with the remember tool, "
+        "or just remember it if they asked you to. Never store passwords, financial details or health details.\n"
+    )
+    try:
+        from mcp_servers.memory.store import top_for_prompt
+
+        known = top_for_prompt()
+    except Exception:  # noqa: BLE001 - memory must never break the prompt
+        known = ""
+    if known:
+        out += f"\nWhat you know about the user:\n{known}\n"
     extra = (settings.get("extra_instructions") or "").strip()[:MAX_EXTRA]
     if extra:
         out += f"\nThe user's own instructions:\n{extra}\n"

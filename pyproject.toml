@@ -3,16 +3,20 @@ name = "friday"
 version = "0.1.0"
 requires-python = ">=3.12"
 dependencies = [
+    "dateparser>=1.5.1",
     "fastapi>=0.165.0",
     "google-genai>=3.6.1",
     "httpx>=0.28.1",
     "mcp>=2.3.0",
     "psutil>=7.2.2",
+    "pyobjc-framework-cocoa>=13.0",
     "pyobjc-framework-eventkit>=13.0",
+    "pyobjc-framework-quartz>=13.0",
     "pytest>=9.2.0",
     "python-dotenv>=1.2.4",
     "pywebview>=6.2.1",
     "uvicorn[standard]>=0.54.0",
+    "yt-dlp>=2026.10.26",
 ]
 
 [project.scripts]

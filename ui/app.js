@@ -44,7 +44,7 @@ function scheduleBackToToday() {
   clearTimeout(backTimer);
   if (view !== 'talk') return;
   backTimer = setTimeout(() => {
-    if (state === 'idle' && !micOn && $('confirm').hidden && !$('askInput').value) setView('today');
+    if (state === 'idle' && !micOn && $('confirm').hidden && $('alert').hidden && !$('askInput').value) setView('today');
     else scheduleBackToToday();
   }, IDLE_BACK_MS);
 }
@@ -120,6 +120,7 @@ const SUGGESTIONS = [
 $('chips').innerHTML = SUGGESTIONS.map((s, i) => `<button class="glass chip" data-i="${i}">${svg(s.icon)}${s.label}</button>`).join('');
 $('chips').onclick = (e) => { const b = e.target.closest('.chip'); if (b) say(SUGGESTIONS[+b.dataset.i].say); };
 
+const cap = (s) => String(s).charAt(0).toUpperCase() + String(s).slice(1);
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 function showTalk() { $('home').hidden = true; $('talk').hidden = false; }
 
@@ -146,13 +147,30 @@ const ACT = {
   get_volume: () => 'Checked the volume',
   get_datetime: () => 'Checked the time',
   create_note: (a) => `Note <b>${esc(a.title)}</b>`,
+  remember: () => 'Saved to <b>memory</b>',
+  recall: () => 'Checked <b>memory</b>',
+  forget: () => 'Forgot <b>something</b>',
+  set_timer: (a, s) => `Timer <b>${esc(a.minutes)} min</b>`,
+  remind_me: (a) => `Reminder <b>${esc(a.text)}</b>`,
+  create_routine: (a) => `Routine <b>${esc(a.name)}</b>`,
+  media_control: (a) => `<b>${esc(cap(a.action || 'media'))}</b>`,
+  play_music: (a) => `Playing <b>${esc(a.query)}</b>`,
+  play_youtube: (a) => `YouTube <b>${esc(a.query)}</b>`,
+  play_radio: (a) => `Radio <b>${esc(a.query)}</b>`,
+  now_playing: () => 'Checked <b>what’s playing</b>',
+  get_today_overview: () => 'Read <b>your day</b>',
+  get_weather: () => 'Checked <b>weather</b>',
+  get_events: () => 'Read <b>calendar</b>',
+  get_reminders: () => 'Read <b>reminders</b>',
+  add_reminder: (a) => `Reminder <b>${esc(a.title)}</b>`,
 };
 const acts = new Map();
 function onTool(ev) {
   if (ev.name === 'confirm_action') return;
   const confirmReq = parseConfirm(ev.result);
   if (confirmReq) { askConfirm(confirmReq.summary); }
-  const label = (ACT[ev.name] || (() => esc(ev.name.replace(/_/g, ' '))))(ev.args || {}, ev.status);
+  const plugin = ev.name.includes('__') ? ev.name.split('__') : null;
+  const label = (ACT[ev.name] || (() => plugin ? `${esc(cap(plugin[0]))}: <b>${esc(plugin[1].replace(/_/g, ' '))}</b>` : esc(ev.name.replace(/_/g, ' '))))(ev.args || {}, ev.status);
   const icon = ev.status === 'running' ? 'spin' : ev.status === 'error' ? 'alert' : 'check';
   let li = acts.get(ev.id);
   if (!li) {
@@ -214,10 +232,25 @@ sock.on('ready', (m) => {
   e.title = m.provider === 'mock' ? 'No API key found, so Friday is rehearsing with pretend answers.' : '';
 });
 sock.on('state', (m) => setState(m.state));
-sock.on('transcript', (m) => { if (m.role === 'friday') setCaption(m.text, m.final); else { setView('talk'); setYou(m.text); } });
+// Text the server slips in for reminders and routines ("[Reminder due] …") isn't something you said.
+const isSystemText = (t) => /^\s*\[[A-Za-z ]+\]/.test(t || '');
+sock.on('transcript', (m) => { if (m.role === 'friday') setCaption(m.text, m.final); else if (!isSystemText(m.text)) { setView('talk'); setYou(m.text); } });
 sock.on('tool', onTool);
 sock.on('interrupted', () => { audio.stop(); fridayTurnOpen = false; });
 sock.on('error', (m) => toast(m.message || 'Something went wrong.'));
+
+// Timers, reminders and routines firing. The server also tells Friday, so she says it out loud.
+const ALERT_TITLE = { timer: "Time's up", reminder: 'Reminder', routine: 'Routine' };
+sock.on('alert', (m) => {
+  setView('talk');
+  $('alertTitle').textContent = ALERT_TITLE[m.kind] || 'Heads up';
+  $('alertText').textContent = m.text || m.prompt || '';
+  $('alert').hidden = false;
+  clearTimeout(alertTimer);
+  if (m.kind !== 'reminder') alertTimer = setTimeout(() => { $('alert').hidden = true; }, 20000);
+});
+let alertTimer;
+$('btnAlertOk').onclick = () => { $('alert').hidden = true; };
 sock.connect();
 
 async function setMic(on) {
@@ -259,19 +292,35 @@ initToday({ onBrief: briefing });
 // Morning briefing: asked for by FRIDAY Control (?brief=1) or due today (first open after the set time).
 // Browsers only play sound after a tap, so if audio is still locked, invite a tap instead of talking to no one.
 let briefChecked = false;
+let pendingRoutine = null;
 async function maybeBrief() {
   if (briefChecked) return;
   briefChecked = true;
   const params = new URLSearchParams(location.search);
   let due = params.has('brief');
-  if (due) history.replaceState(null, '', location.pathname);
-  else {
+  let routinePrompt = null;
+  if (params.has('routine')) {
+    // A routine opened this window (nobody had FRIDAY open when it was due).
+    try {
+      const r = await fetch(`/api/routines/${encodeURIComponent(params.get('routine'))}/run`, { cache: 'no-store' });
+      if (r.ok) routinePrompt = (await r.json()).prompt || null;
+    } catch {}
+    due = !!routinePrompt;
+  }
+  if (params.has('brief') || params.has('routine')) history.replaceState(null, '', location.pathname);
+  if (!due) {
     try { due = (await (await fetch('/api/briefing', { cache: 'no-store' })).json()).should_play === true; } catch { due = false; }
   }
   if (!due) return;
   let unlocked = false;
   try { await audio._ensureContext(); unlocked = audio.ctx && audio.ctx.state === 'running'; } catch {}
-  if (unlocked) { briefing(); return; }
+  if (unlocked) { routinePrompt ? say(routinePrompt) : briefing(); return; }
+  if (routinePrompt) {
+    pendingRoutine = routinePrompt;
+    toast('A routine is ready. Tap anywhere and Friday will start.');
+    addEventListener('pointerdown', () => { if (pendingRoutine) { const p = pendingRoutine; pendingRoutine = null; say(p); } }, { once: true });
+    return;
+  }
   $('btnBrief').classList.add('ready');
   toast('Your morning briefing is ready. Tap Play my morning.');
 }

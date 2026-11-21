@@ -31,7 +31,7 @@ DEFAULTS: dict[str, Any] = {
     "start_at_login": False,
     "last_briefing_date": None,
     "tiles": {"calendar": True, "reminders": True, "mac": True, "inbox": True, "weather": True},
-    "tools": {"apps": True, "volume": True, "notes": True, "reminders": True, "search": True},
+    "tools": {"apps": True, "volume": True, "notes": True, "reminders": True, "search": True, "memory": True, "media": True},
     "theme": "night",
 }
 

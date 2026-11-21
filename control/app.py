@@ -28,6 +28,7 @@ from concurrent.futures import TimeoutError as FutureTimeout
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Callable
+from urllib.parse import quote
 
 import httpx
 import psutil
@@ -76,7 +77,7 @@ DEFAULTS: dict[str, Any] = {
     "briefing_earliest": "05:00",
     "start_at_login": False,
     "tiles": {"calendar": True, "reminders": True, "mac": True, "inbox": True, "weather": True},
-    "tools": {"apps": True, "volume": True, "notes": True, "reminders": True, "search": True},
+    "tools": {"apps": True, "volume": True, "notes": True, "reminders": True, "search": True, "memory": True, "media": True},
     "theme": "night",
 }
 
@@ -640,6 +641,80 @@ class Api:
     def recent_activity(self) -> dict:
         return {"items": read_activity(50)}
 
+    # -- memory (reads the db directly, works while the server is stopped) --
+
+    @api_safe
+    def memory(self, q: str = "", limit: int = 100) -> dict:
+        from mcp_servers.memory import store
+
+        limit = max(1, min(int(limit), 500))
+        return {"items": store.search(q, limit) if str(q).strip() else store.list_facts(limit)}
+
+    @api_safe
+    def memory_add(self, text: str) -> dict:
+        from mcp_servers.memory import store
+
+        return {"item": store.add(str(text), source="user")}
+
+    @api_safe
+    def memory_update(self, id: int, partial: dict) -> dict:
+        from mcp_servers.memory import store
+
+        row = store.get(int(id))
+        if row is None:
+            return {"ok": False, "error": "I couldn't find that memory."}
+        if "text" in partial:
+            row = store.update(int(id), str(partial["text"]))
+        if "pinned" in partial:
+            row = store.pin(int(id), bool(partial["pinned"]))
+        return {"item": row}
+
+    @api_safe
+    def memory_delete(self, id: int) -> dict:
+        from mcp_servers.memory import store
+
+        return {"ok": store.delete(int(id))}
+
+    # -- schedule and routines (persisted in data/schedule.json) --
+
+    @api_safe
+    def schedule(self) -> dict:
+        from mcp_servers.scheduler import api as sched
+
+        return sched.schedule_view()
+
+    @api_safe
+    def cancel_schedule(self, id: str) -> dict:
+        from mcp_servers.scheduler import api as sched
+
+        return {"ok": sched.cancel_item(str(id))}
+
+    @api_safe
+    def routines(self) -> dict:
+        from mcp_servers.scheduler import store as sched_store
+
+        return {"routines": sched_store.load()["routines"]}
+
+    @api_safe
+    def save_routine(self, spec: dict) -> dict:
+        """Create a routine, or update it when spec has an existing id."""
+        from mcp_servers.scheduler import api as sched
+
+        if not isinstance(spec, dict):
+            return {"ok": False, "error": "That routine wasn't in a form I understand."}
+        if spec.get("id"):
+            r = sched.update_routine(str(spec["id"]), spec)
+            if r is None:
+                return {"ok": False, "error": "I couldn't find that routine."}
+            return {"routine": r}
+        return {"routine": sched.create_routine(spec)}
+
+    @api_safe
+    def delete_routine(self, id: str) -> dict:
+        from mcp_servers.scheduler import api as sched
+
+        return {"ok": sched.delete_routine(str(id))}
+
     @api_safe
     def open_path(self, which: str) -> dict:
         target = {"data": data_dir(), "env": envfile.ENV}.get(which)
@@ -648,6 +723,67 @@ class Api:
         if which == "env" and not target.exists():
             envfile._ensure()
         subprocess.Popen(["open", "-R", str(target)] if target.exists() else ["open", str(target.parent)])
+        return {"ok": True}
+
+    # -- plug-ins (MCP hub): proxied to the running server, otherwise edits data/mcp.json directly --
+
+    def _plugin_proxy(self, method: str, path: str = "", body: Any = None) -> Any:
+        """The server's JSON answer, or None when FRIDAY isn't running. HTTP errors become {"ok": False, ...}."""
+        if self._fetch_stats() is None:
+            return None
+        r = httpx.request(method, f"{BASE_URL}api/plugins{path}", json=body, timeout=45)
+        if r.status_code >= 400:
+            try:
+                detail = r.json().get("detail")
+            except ValueError:
+                detail = None
+            return {"ok": False, "error": str(detail or "FRIDAY couldn't do that.")}
+        return r.json()
+
+    @api_safe
+    def plugins(self) -> Any:
+        from core import mcp_config
+
+        got = self._plugin_proxy("GET")
+        return got if got is not None else mcp_config.list_plugins_offline()
+
+    @api_safe
+    def set_plugin(self, name: str, partial: dict) -> dict:
+        from core import mcp_config
+
+        got = self._plugin_proxy("PUT", "/" + quote(str(name), safe=""), partial)
+        if got is not None:
+            return got
+        try:
+            spec = mcp_config.update_plugin(str(name), partial)
+        except mcp_config.ConfigError as exc:
+            return {"ok": False, "error": str(exc)}
+        return mcp_config.public_plugin(str(name), spec)
+
+    @api_safe
+    def add_plugin(self, spec: dict) -> dict:
+        from core import mcp_config
+
+        got = self._plugin_proxy("POST", "", spec)
+        if got is not None:
+            return got
+        try:
+            name, new = mcp_config.add_plugin(spec)
+        except mcp_config.ConfigError as exc:
+            return {"ok": False, "error": str(exc)}
+        return mcp_config.public_plugin(name, new)
+
+    @api_safe
+    def remove_plugin(self, name: str) -> dict:
+        from core import mcp_config
+
+        got = self._plugin_proxy("DELETE", "/" + quote(str(name), safe=""))
+        if got is not None:
+            return got
+        try:
+            mcp_config.remove_plugin(str(name))
+        except mcp_config.ConfigError as exc:
+            return {"ok": False, "error": str(exc)}
         return {"ok": True}
 
 
