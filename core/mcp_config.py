@@ -1,4 +1,4 @@
-"""data/mcp.json: which MCP servers FRIDAY launches as plug-ins (Claude-desktop style).
+"""data/mcp.json: which MCP servers CYNOX launches as plug-ins (Claude-desktop style).
 
 Pure file logic, no MCP SDK import, so the Control app can use it without the server running.
 Secrets: env values for names containing KEY/TOKEN/SECRET/HASH/PASSWORD are never returned by the API.
@@ -62,7 +62,7 @@ def save_config(cfg: dict[str, Any]) -> None:
 
 
 def _lenient(name: str, s: dict[str, Any]) -> dict[str, Any]:
-    """Fill missing fields without raising (a hand-edited file must not crash FRIDAY)."""
+    """Fill missing fields without raising (a hand-edited file must not crash CYNOX)."""
     return {
         "command": str(s.get("command") or ""),
         "args": [str(a) for a in s.get("args") or []] if isinstance(s.get("args"), list) else [],

@@ -13,7 +13,7 @@ from mcp_servers.dashboard import activity, cache, calendar, weather
 
 @pytest.fixture(autouse=True)
 def data_dir(tmp_path, monkeypatch):
-    monkeypatch.setenv("FRIDAY_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("CYNOX_DATA_DIR", str(tmp_path))
     monkeypatch.delenv("GEMINI_API_KEY", raising=False)
     cache.clear()
     stats.reset()
@@ -94,7 +94,7 @@ def test_tool_group_filtering_and_refusal(data_dir):
     assert {"set_volume", "get_datetime", "get_weather", "get_events", "get_today_overview", "confirm_action"} <= n
     ok, msg = asyncio.run(reg.dispatch_ex("open_app", {"name": "Spotify"}))
     assert (ok, msg) == (False, SWITCHED_OFF)
-    assert "switched off in FRIDAY Control" in msg
+    assert "switched off in CYNOX Control" in msg
     assert asyncio.run(reg.dispatch_ex("get_datetime", {}))[0]
 
 
@@ -121,7 +121,7 @@ def test_activity_labels_and_old_lines(data_dir):
 
 
 def test_stats_api_with_mock_turn(monkeypatch):
-    monkeypatch.setenv("FRIDAY_MOCK_CHUNK_DELAY", "0")
+    monkeypatch.setenv("CYNOX_MOCK_CHUNK_DELAY", "0")
     c = TestClient(server.app)
     s0 = c.get("/api/stats").json()
     assert s0["running"] is True and s0["provider"] == "mock" and s0["questions_today"] == 0

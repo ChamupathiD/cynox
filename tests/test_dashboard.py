@@ -12,7 +12,7 @@ from mcp_servers.dashboard import activity, cache, calendar, weather
 
 @pytest.fixture(autouse=True)
 def data_dir(tmp_path, monkeypatch):
-    monkeypatch.setenv("FRIDAY_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("CYNOX_DATA_DIR", str(tmp_path))
     cache.clear()
     return tmp_path
 

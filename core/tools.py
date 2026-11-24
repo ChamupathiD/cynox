@@ -37,9 +37,20 @@ TOOL_GROUPS: dict[str, str] = {
     "play_youtube": "media",
     "play_radio": "media",
     "stop_radio": "media",
+    "what_is_flying_over": "world:planes",
+    "next_passes": "world:sky",
+    "launches_today": "world:sky",
+    "safety_check": "world:safety",
+    "travel_time": "world:commute",
 }
 PLUGIN_GROUP_PREFIX = "plugin:"
-SWITCHED_OFF = "That ability is switched off in FRIDAY Control."
+WORLD_GROUP_PREFIX = "world:"
+SWITCHED_OFF = "That ability is switched off in CYNOX Control."
+WORLD_SWITCHED_OFF = "That's switched off in CYNOX Control \u2192 World."
+
+
+def off_message(name: str) -> str:
+    return WORLD_SWITCHED_OFF if (TOOL_GROUPS.get(name) or "").startswith(WORLD_GROUP_PREFIX) else SWITCHED_OFF
 
 
 def tool_enabled(name: str, settings: dict[str, Any] | None = None, spec: "ToolSpec | None" = None) -> bool:
@@ -55,6 +66,9 @@ def tool_enabled(name: str, settings: dict[str, Any] | None = None, spec: "ToolS
         from core.settings import load_settings
 
         settings = load_settings()
+    if group.startswith(WORLD_GROUP_PREFIX):  # live-data features: master switch AND the feature's own flag
+        w = settings.get("world") or {}
+        return bool(w.get("enabled")) and bool(w.get(group[len(WORLD_GROUP_PREFIX):]))
     return bool((settings.get("tools") or {}).get(group, True))
 
 
@@ -121,7 +135,7 @@ class ToolRegistry:
             return False, f"Unknown tool: {name}"
         if not tool_enabled(name, None, spec):
             log.info("%s %s refused (switched off)", name, json.dumps(args, default=str)[:300])
-            return False, SWITCHED_OFF
+            return False, off_message(name)
         try:
             if spec.side_effect == "external":
                 result: tuple[bool, Any] = (True, gate.request(spec, args))
@@ -173,5 +187,6 @@ def load_tools() -> ToolRegistry:
     import mcp_servers.media.tools  # noqa: F401
     import mcp_servers.memory.tools  # noqa: F401
     import mcp_servers.scheduler.tools  # noqa: F401
+    import mcp_servers.world.tools  # noqa: F401
 
     return registry

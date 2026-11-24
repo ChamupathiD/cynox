@@ -13,7 +13,7 @@ def env(tmp_path, monkeypatch):
     p = tmp_path / ".env"
     monkeypatch.setattr(envfile, "ENV", p)
     monkeypatch.setattr(envfile, "EXAMPLE", tmp_path / "none")
-    monkeypatch.setenv("FRIDAY_DATA_DIR", str(tmp_path / "data"))
+    monkeypatch.setenv("CYNOX_DATA_DIR", str(tmp_path / "data"))
     monkeypatch.delenv("GEMINI_API_KEY", raising=False)
     monkeypatch.setattr(app.Api, "_fetch_stats", lambda self, t=1.5: None)
     return p
@@ -77,7 +77,7 @@ def test_restart_needed_when_running(env, monkeypatch):
 
 
 def test_launch_agent(tmp_path, monkeypatch):
-    plist = tmp_path / "LaunchAgents" / "com.friday.server.plist"
+    plist = tmp_path / "LaunchAgents" / "com.cynox.server.plist"
     monkeypatch.setattr(app, "launch_agent_path", lambda: plist)
     monkeypatch.setattr(app.shutil, "which", lambda n: "/opt/bin/uv")
     run = MagicMock(return_value=SimpleNamespace(returncode=0))
@@ -85,13 +85,33 @@ def test_launch_agent(tmp_path, monkeypatch):
     monkeypatch.setattr(app, "ROOT", tmp_path / "proj")
     app.set_login_item(True)
     d = plistlib.loads(plist.read_bytes())
-    assert d["Label"] == "com.friday.server" and d["RunAtLoad"] is True
-    assert d["ProgramArguments"] == ["/opt/bin/uv", "run", "--project", str(tmp_path / "proj"), "friday"]
+    assert d["Label"] == "com.cynox.server" and d["RunAtLoad"] is True
+    assert d["ProgramArguments"] == ["/opt/bin/uv", "run", "--project", str(tmp_path / "proj"), "cynox"]
     assert d["StandardOutPath"].endswith("data/friday-login.log")
     assert any("bootstrap" in c.args[0] for c in run.call_args_list)
     app.set_login_item(False)
     assert not plist.exists()
     assert any("bootout" in c.args[0] for c in run.call_args_list)
+
+
+def test_launch_agent_migrates_old_friday_plist(tmp_path, monkeypatch):
+    agents = tmp_path / "LaunchAgents"
+    agents.mkdir()
+    old = agents / "com.friday.server.plist"
+    old.write_bytes(b"old")
+    new = agents / "com.cynox.server.plist"
+    monkeypatch.setattr(app, "launch_agent_path", lambda: new)
+    monkeypatch.setattr(app, "old_launch_agent_path", lambda: old)
+    monkeypatch.setattr(app.shutil, "which", lambda n: "/opt/bin/uv")
+    run = MagicMock(return_value=SimpleNamespace(returncode=0))
+    monkeypatch.setattr(app.subprocess, "run", run)
+    monkeypatch.setattr(app, "ROOT", tmp_path / "proj")
+    app.set_login_item(True)
+    assert not old.exists() and new.exists()
+    assert any(str(old) in c.args[0] for c in run.call_args_list)  # old agent booted out
+    old.write_bytes(b"old")
+    app.set_login_item(False)
+    assert not old.exists() and not new.exists()
 
 
 def test_login_toggle_triggers_install(env, monkeypatch):
@@ -149,7 +169,7 @@ def test_stats_offline_has_recent_actions(env):
 def test_explain_failure():
     assert "uv sync" in app.explain_failure(1, ["ModuleNotFoundError: No module named 'fastapi'"])
     assert "port 8765" in app.explain_failure(1, ["OSError: [Errno 48] Address already in use"])
-    assert app.explain_failure(3, []) == "FRIDAY stopped unexpectedly (exit code 3)."
+    assert app.explain_failure(3, []) == "Cynox stopped unexpectedly (exit code 3)."
     assert "Boom" in app.explain_failure(1, ["x", "RuntimeError: Boom"])
 
 

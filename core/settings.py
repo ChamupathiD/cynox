@@ -2,12 +2,13 @@
 from __future__ import annotations
 
 import json
-import os
 import re
 from pathlib import Path
 from typing import Any
 
 import httpx
+
+from core.env import env
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -36,7 +37,14 @@ DEFAULTS: dict[str, Any] = {
     "tiles": {"calendar": True, "reminders": True, "mac": True, "inbox": True, "weather": True},
     "tools": {"apps": True, "volume": True, "notes": True, "reminders": True, "search": True, "memory": True, "media": True},
     "theme": "night",
+    "world": {
+        "enabled": False, "globe": False, "planes": True, "sky": True, "safety": True, "commute": True,
+        "radar": True, "alert_radius_km": 600, "iss_reminders": False, "home": "", "home_lat": None,
+        "home_lon": None, "commute_mode": "driving",
+    },
 }
+WORLD_FLAGS = ("enabled", "globe", "planes", "sky", "safety", "commute", "radar", "iss_reminders")
+COMMUTE_MODES = ("driving", "walking", "cycling")
 
 PRIVATE_KEYS = ("latitude", "longitude", "last_briefing_date")
 ENUMS: dict[str, tuple[str, ...]] = {
@@ -54,7 +62,7 @@ class SettingsError(ValueError):
 
 
 def data_dir() -> Path:
-    d = Path(os.environ.get("FRIDAY_DATA_DIR") or ROOT / "data")
+    d = Path(env("DATA_DIR") or ROOT / "data")
     d.mkdir(parents=True, exist_ok=True)
     return d
 
@@ -63,10 +71,36 @@ def _path() -> Path:
     return data_dir() / "settings.json"
 
 
+def _num(v: Any) -> bool:
+    return isinstance(v, (int, float)) and not isinstance(v, bool)
+
+
+def _clean_world(got: Any) -> dict[str, Any]:
+    """Lenient (never raises): keep valid values from a stored world block, default the rest."""
+    d = DEFAULTS["world"]
+    got = got if isinstance(got, dict) else {}
+    out = dict(d)
+    for k in WORLD_FLAGS:
+        if isinstance(got.get(k), bool):
+            out[k] = got[k]
+    if _num(got.get("alert_radius_km")) and 50 <= got["alert_radius_km"] <= 3000:
+        out["alert_radius_km"] = int(got["alert_radius_km"])
+    if isinstance(got.get("home"), str):
+        out["home"] = got["home"].strip()[:120]
+    if got.get("commute_mode") in COMMUTE_MODES:
+        out["commute_mode"] = got["commute_mode"]
+    for k, lim in (("home_lat", 90), ("home_lon", 180)):
+        if _num(got.get(k)) and -lim <= got[k] <= lim:
+            out[k] = float(got[k])
+    return out
+
+
 def _merge_defaults(data: dict[str, Any]) -> dict[str, Any]:
     out: dict[str, Any] = {}
     for k, default in DEFAULTS.items():
-        if isinstance(default, dict):
+        if k == "world":
+            out[k] = _clean_world(data.get(k))
+        elif isinstance(default, dict):
             got = data.get(k)
             out[k] = {kk: (got[kk] if isinstance(got, dict) and isinstance(got.get(kk), bool) else dv)
                       for kk, dv in default.items()}
@@ -122,6 +156,33 @@ def _validate(patch: dict[str, Any]) -> dict[str, Any]:
         elif k in ("nudges", "briefing_autoplay", "start_at_login", "english_only"):
             if not isinstance(v, bool):
                 raise SettingsError(f"{k} must be true or false")
+        elif k == "world":
+            if not isinstance(v, dict):
+                raise SettingsError("world must be an object")
+            w: dict[str, Any] = {}
+            for kk, vv in v.items():
+                if kk not in DEFAULTS["world"]:
+                    continue
+                if kk in WORLD_FLAGS:
+                    if not isinstance(vv, bool):
+                        raise SettingsError(f"world.{kk} must be true or false")
+                elif kk == "alert_radius_km":
+                    if not _num(vv) or not 50 <= vv <= 3000:
+                        raise SettingsError("world.alert_radius_km must be a number from 50 to 3000")
+                    vv = int(vv)
+                elif kk == "commute_mode":
+                    if vv not in COMMUTE_MODES:
+                        raise SettingsError(f"world.commute_mode must be one of {', '.join(COMMUTE_MODES)}")
+                elif kk == "home":
+                    if not isinstance(vv, str):
+                        raise SettingsError("world.home must be text")
+                    vv = vv.strip()[:120]
+                elif kk in ("home_lat", "home_lon"):
+                    lim = 90 if kk == "home_lat" else 180
+                    if vv is not None and (not _num(vv) or not -lim <= vv <= lim):
+                        raise SettingsError(f"world.{kk} must be a valid coordinate or null")
+                w[kk] = vv
+            v = w
         elif k in ("tiles", "tools"):
             if not isinstance(v, dict):
                 raise SettingsError(f"{k} must be an object")
@@ -156,6 +217,9 @@ def save_settings(partial: dict[str, Any]) -> dict[str, Any]:
     new = dict(cur)
     for k, v in patch.items():
         new[k] = {**cur[k], **v} if isinstance(v, dict) else v
+    if "world" in patch and "home" in patch["world"] and patch["world"]["home"] != cur["world"]["home"] \
+            and not {"home_lat", "home_lon"} & patch["world"].keys():
+        new["world"] = {**new["world"], "home_lat": None, "home_lon": None}  # re-geocoded on next use
     if "city" in patch and patch["city"] != cur["city"] and not {"latitude", "longitude"} & patch.keys():
         new["latitude"] = new["longitude"] = new["timezone"] = None
     _write(new)
@@ -180,7 +244,10 @@ def update(name: str | None = None, city: str | None = None) -> dict[str, Any]:
 
 
 def public(settings: dict[str, Any]) -> dict[str, Any]:
-    return {k: v for k, v in settings.items() if k not in PRIVATE_KEYS}
+    out = {k: v for k, v in settings.items() if k not in PRIVATE_KEYS}
+    if isinstance(out.get("world"), dict):  # the geocoded home position stays server-side
+        out["world"] = {k: v for k, v in out["world"].items() if k not in ("home_lat", "home_lon")}
+    return out
 
 
 def resolve_location() -> dict[str, Any]:

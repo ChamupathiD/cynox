@@ -117,7 +117,7 @@ def test_flatten_result():
 def test_default_config_created_with_pinned_disabled_presets():
     cfg = mcp_config.load_config()
     assert mcp_config.config_path().exists()
-    assert set(cfg["mcpServers"]) == {"apple", "playwright", "filesystem", "telegram", "gmail"}
+    assert set(cfg["mcpServers"]) == {"apple", "playwright", "filesystem", "telegram", "gmail", "world"}
     for name, s in cfg["mcpServers"].items():
         assert s["enabled"] is False and s["preset"] == name
         assert len(s["include"]) <= 12
@@ -191,7 +191,7 @@ def test_api_plugins_list_and_masking(client, monkeypatch):
     r = client.get("/api/plugins")
     assert r.status_code == 200
     items = {p["name"]: p for p in r.json()}
-    assert set(items) == {"apple", "playwright", "filesystem", "telegram", "gmail"}
+    assert set(items) == {"apple", "playwright", "filesystem", "telegram", "gmail", "world"}
     tg = items["telegram"]
     assert tg["env"] == {"TELEGRAM_API_ID": "42", "TELEGRAM_API_HASH": "••••"}
     assert "topsecret" not in r.text
@@ -314,7 +314,7 @@ async def _integration():
         cfg["mcpServers"]["tiny"]["enabled"] = True
         mcp_config.save_config(cfg)
 
-        # crash: the call fails, status goes to error, tools disappear, FRIDAY keeps running
+        # crash: the call fails, status goes to error, tools disappear, CYNOX keeps running
         ok, res = await reg.dispatch_ex("tiny__die", {})
         assert not ok
         for _ in range(50):

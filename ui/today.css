@@ -74,3 +74,11 @@ body.view-today #stage, body.view-today #brain { opacity: 0 !important; transiti
 }
 .hero .brief.ready { animation: invite 2.4s var(--ease) infinite; border-color: var(--accent); }
 .grid > .tile[hidden] { display: none; }
+
+/* Rain radar tile */
+.radar { position: relative; height: 170px; border-radius: 14px; overflow: hidden; background: rgba(var(--accent-rgb), .06); }
+.radar-layer { position: absolute; inset: 0; } .radar-layer img { position: absolute; width: 256px; height: 256px; user-select: none; }
+.radar-layer.frame { opacity: 0; transition: opacity .35s ease; } .radar-layer.frame.on { opacity: .85; }
+.radar-you { position: absolute; left: 50%; top: 50%; width: 10px; height: 10px; margin: -5px 0 0 -5px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 4px rgba(var(--accent-rgb), .3); }
+.radar-tile .attrib { margin-top: 6px; }
+.soon.leave { margin-left: 4px; }

@@ -9,9 +9,9 @@ from core import server
 @pytest.fixture
 def client(monkeypatch, tmp_path):
     monkeypatch.delenv("GEMINI_API_KEY", raising=False)
-    monkeypatch.setenv("FRIDAY_DATA_DIR", str(tmp_path))
-    monkeypatch.setenv("FRIDAY_MOCK_CHUNK_DELAY", "0")
-    monkeypatch.setenv("FRIDAY_MOCK_PAUSE", "0.2")
+    monkeypatch.setenv("CYNOX_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("CYNOX_MOCK_CHUNK_DELAY", "0")
+    monkeypatch.setenv("CYNOX_MOCK_PAUSE", "0.2")
     return TestClient(server.app)
 
 

@@ -1,4 +1,4 @@
-/* Copied from Cyno Brain (cyno/web/chest) for FRIDAY; neuron rest colour now themeable (--cy-grey).
+/* Copied from Cyno Brain (cyno/web/chest) for CYNOX; neuron rest colour now themeable (--cy-grey).
    Cynobot's idle scene on the chest screen: a slowly turning 3D brain made of neurons.
 
    About 500 neurons sit on a folded cortex (two hemispheres), the cerebellum and the brainstem,

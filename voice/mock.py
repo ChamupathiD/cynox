@@ -3,12 +3,12 @@ from __future__ import annotations
 
 import asyncio
 import math
-import os
 import struct
 import time
 from collections.abc import AsyncIterator
 
 from core import protocol
+from core.env import env
 from core.tools import load_tools, registry
 from voice.base import Out, VoiceProvider
 
@@ -47,8 +47,8 @@ class MockProvider(VoiceProvider):
         self._watcher: asyncio.Task | None = None
         self._closed = False
         self._listening = False
-        self.chunk_delay = float(os.environ.get("FRIDAY_MOCK_CHUNK_DELAY", CHUNK_MS / 1000))
-        self.pause_secs = float(os.environ.get("FRIDAY_MOCK_PAUSE", PAUSE_SECS))
+        self.chunk_delay = float(env("MOCK_CHUNK_DELAY", CHUNK_MS / 1000))
+        self.pause_secs = float(env("MOCK_PAUSE", PAUSE_SECS))
 
     def _emit(self, ev: Out) -> None:
         self._q.put_nowait(ev)

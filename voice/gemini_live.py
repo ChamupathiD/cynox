@@ -13,6 +13,7 @@ from google import genai
 from google.genai import types
 
 from core import protocol
+from core.env import env
 from core import settings as settings_mod
 from core.persona import system_prompt
 from core.stats import stats
@@ -25,7 +26,7 @@ log = logging.getLogger("session")
 # websocket URL does not exist and the server answers HTTP 404.
 LIVE_API_VERSION = "v1beta"
 
-# Live models are not returned by models.list() for AI Studio keys, so FRIDAY keeps a short
+# Live models are not returned by models.list() for AI Studio keys, so CYNOX keeps a short
 # ordered list of known ones and moves to the next if one is gone (404) or out of quota.
 # Order matters: Cyno measured gemini-3.1-flash-live-preview speaking 6/6 answers fully, while the 2.5
 # native-audio model and 3.8-live dropped the audio on about half. Known models go first, in this order.
@@ -46,7 +47,7 @@ def classify_error(exc: BaseException) -> str:
     if is_language_code_error(exc):
         return "other"  # handled by the language_code retry in _run
     if "1007" in text or "must be specified" in text or "invalid argument" in text:
-        return "unusable"  # the model rejects FRIDAY's setup (e.g. extended-thinking models need a thinking level)
+        return "unusable"  # the model rejects CYNOX's setup (e.g. extended-thinking models need a thinking level)
     if "http 404" in text or "not found" in text or "is not supported" in text:
         return "not_found"
     if "quota" in text or "resource_exhausted" in text or "rate limit" in text or "http 429" in text:
@@ -58,10 +59,10 @@ def classify_error(exc: BaseException) -> str:
 
 def friendly_error(kind: str, model: str, exc: BaseException) -> str:
     return {
-        "not_found": f"Gemini doesn't offer the model {model} any more. Pick another under FRIDAY Control → Voice → Model.",
-        "unusable": f"The model {model} needs settings FRIDAY doesn't support. Pick another under FRIDAY Control → Voice → Model.",
+        "not_found": f"Gemini doesn't offer the model {model} any more. Pick another under CYNOX Control → Voice → Model.",
+        "unusable": f"The model {model} needs settings Cynox doesn't support. Pick another under CYNOX Control → Voice → Model.",
         "quota": "Gemini's free-tier limit for this key is used up for now. It resets later, or use a key from a different Google project.",
-        "auth": "Gemini didn't accept the API key. Check it under FRIDAY Control → Voice.",
+        "auth": "Gemini didn't accept the API key. Check it under CYNOX Control → Voice.",
     }.get(kind, f"Gemini connection problem: {exc}")
 THINK_DELAY = 0.9  # seconds of silence after user transcription before showing "thinking"
 
@@ -137,7 +138,7 @@ async def resolve_model(client: genai.Client) -> str:
 
 def _adaptation_phrases(st: dict[str, Any]) -> list[str]:
     """Words the speech recogniser should expect (verified accepted by the Live API on AI Studio keys)."""
-    out = ["Friday", "Cyno", "SDGP"]
+    out = ["Cynox", "Hey Cynox", "Sainox", "Cyno", "SDGP"]
     for k in ("name", "nickname"):
         v = (st.get(k) or "").strip()
         if v:
@@ -155,7 +156,7 @@ class GeminiLiveProvider(VoiceProvider):
 
     def __init__(self, api_key: str, voice: str | None = None, model: str | None = None) -> None:
         st = settings_mod.load_settings()
-        self.voice = voice or st.get("voice") or os.environ.get("FRIDAY_VOICE") or "Kore"
+        self.voice = voice or st.get("voice") or env("VOICE") or "Kore"
         if model is None and st.get("model") not in (None, "", "auto"):
             model = st["model"]
         self.model = model

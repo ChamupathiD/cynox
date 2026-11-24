@@ -1,4 +1,4 @@
-// FRIDAY main window: wires the voice socket and audio (audio.js) to the scene and the words.
+// CYNOX main window: wires the voice socket and audio (audio.js) to the scene and the words.
 import { FridayAudio, FridaySocket } from './audio.js';
 import { initToday, refreshToday } from './today.js';
 
@@ -7,6 +7,8 @@ const body = document.body;
 const store = {
   get(k) { try { return localStorage.getItem(k); } catch { return null; } },
   set(k, v) { try { localStorage.setItem(k, v); } catch {} },
+  // New key first; the pre-rename friday.* key is read once as a fallback.
+  getCompat(k) { const v = this.get('cynox.' + k); return v !== null ? v : this.get('friday.' + k); },
 };
 
 // ---------- Scene (copied from Cyno Brain) ----------
@@ -26,16 +28,19 @@ function placeScene() {
 addEventListener('resize', placeScene);
 
 // ---------- Views ----------
-// Idle shows Today. Asking anything (voice, typing, a chip, the briefing) opens Talk, where Friday
+// Idle shows Today. Asking anything (voice, typing, a chip, the briefing) opens Talk, where Cynox
 // answers. After she has been quiet for a while, the window settles back to Today.
 let view = null;
 let backTimer = null;
-let IDLE_BACK_MS = 15000;  // from FRIDAY Control (idle_back_secs)
+let IDLE_BACK_MS = 15000;  // from CYNOX Control (idle_back_secs)
 function setView(v) {
   clearTimeout(backTimer);
   if (v === view) return;
   view = v;
   body.classList.toggle('view-today', v === 'today');
+  body.classList.toggle('view-world', v === 'world');
+  $('btnWorld').setAttribute('aria-pressed', String(v === 'world'));
+  if (v === 'world') openWorld();
   setScene(state);
   if (v === 'talk') requestAnimationFrame(placeScene);
   else refreshToday();
@@ -51,7 +56,7 @@ function scheduleBackToToday() {
 
 function setScene(state) {
   const scene = { idle: 'idle', listening: 'listen', thinking: 'think', speaking: 'answer' }[state] || 'idle';
-  if (view === 'today') { brain?.show(false); stage?.setState('idle'); return; }
+  if (view === 'today' || view === 'world') { brain?.show(false); stage?.setState('idle'); return; }
   const brainOn = scene === 'idle' || scene === 'think';
   body.classList.toggle('brain-idle', brainOn);
   brain?.show(brainOn);
@@ -69,12 +74,12 @@ function applyTheme(night) {
   b.innerHTML = night
     ? '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>'
     : '<svg viewBox="0 0 24 24"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/></svg>';
-  store.set('friday.theme', night ? 'night' : 'blush');
+  store.set('cynox.theme', night ? 'night' : 'blush');
 }
 $('btnTheme').onclick = () => applyTheme(!body.classList.contains('theme-night'));
-applyTheme(store.get('friday.theme') !== 'blush');  // Night is the default until settings load
+applyTheme(store.getCompat('theme') !== 'blush');  // Night is the default until settings load
 
-// Settings from FRIDAY Control: theme, how long before Today returns.
+// Settings from CYNOX Control: theme, how long before Today returns.
 function themeIsNight(t) { return t === 'night' || (t === 'auto' && matchMedia('(prefers-color-scheme: dark)').matches); }
 let serverSettings = null;
 async function loadSettings() {
@@ -91,13 +96,13 @@ setInterval(loadSettings, 30000);
 
 function applyCompact(on) {
   body.classList.toggle('compact', on);
-  $('btnCompact').setAttribute('aria-label', on ? 'Expand Friday' : 'Compact mode');
+  $('btnCompact').setAttribute('aria-label', on ? 'Expand Cynox' : 'Compact mode');
   $('btnCompact').title = on ? 'Expand' : 'Compact mode';
-  store.set('friday.compact', on ? '1' : '0');
+  store.set('cynox.compact', on ? '1' : '0');
   requestAnimationFrame(placeScene);
 }
 $('btnCompact').onclick = () => applyCompact(!body.classList.contains('compact'));
-applyCompact(new URLSearchParams(location.search).has('compact') || store.get('friday.compact') === '1');
+applyCompact(new URLSearchParams(location.search).has('compact') || store.getCompat('compact') === '1');
 
 // ---------- Words ----------
 const ICON = {
@@ -139,7 +144,7 @@ function setYou(text) {
   $('you').innerHTML = text ? `<span>${esc(text)}</span>` : '';
 }
 
-// What Friday did, in plain words
+// What Cynox did, in plain words
 const ACT = {
   open_app: (a, s) => (s === 'running' ? `Opening <b>${esc(a.name)}</b>` : `Opened <b>${esc(a.name)}</b>`),
   quit_app: (a, s) => (s === 'running' ? `Quitting <b>${esc(a.name)}</b>` : `Quit <b>${esc(a.name)}</b>`),
@@ -159,6 +164,11 @@ const ACT = {
   play_radio: (a) => `Radio <b>${esc(a.query)}</b>`,
   now_playing: () => 'Checked <b>what’s playing</b>',
   get_today_overview: () => 'Read <b>your day</b>',
+  what_is_flying_over: () => 'Checked <b>planes overhead</b>',
+  next_passes: (a) => `<b>${esc(a.name || 'ISS')}</b> passes`,
+  launches_today: () => 'Checked <b>launches</b>',
+  safety_check: () => 'Ran a <b>safety check</b>',
+  travel_time: (a) => `Travel time to <b>${esc(a.destination)}</b>`,
   get_weather: () => 'Checked <b>weather</b>',
   get_events: () => 'Read <b>calendar</b>',
   get_reminders: () => 'Read <b>reminders</b>',
@@ -167,6 +177,7 @@ const ACT = {
 const acts = new Map();
 function onTool(ev) {
   if (ev.name === 'confirm_action') return;
+  if (ev.name.startsWith('world__') && world.globe) setView('world');  // she's driving the globe: show it
   const confirmReq = parseConfirm(ev.result);
   if (confirmReq) { askConfirm(confirmReq.summary); }
   const plugin = ev.name.includes('__') ? ev.name.split('__') : null;
@@ -229,7 +240,7 @@ sock.on('ready', (m) => {
   const e = $('engine');
   e.hidden = false;
   e.textContent = m.provider === 'mock' ? 'Demo mode' : `Gemini Live · ${m.voice}`;
-  e.title = m.provider === 'mock' ? 'No API key found, so Friday is rehearsing with pretend answers.' : '';
+  e.title = m.provider === 'mock' ? 'No API key found, so Cynox is rehearsing with pretend answers.' : '';
 });
 sock.on('state', (m) => setState(m.state));
 // Text the server slips in for reminders and routines ("[Reminder due] …") isn't something you said.
@@ -239,15 +250,15 @@ sock.on('tool', onTool);
 sock.on('interrupted', () => { audio.stop(); fridayTurnOpen = false; });
 sock.on('error', (m) => toast(m.message || 'Something went wrong.'));
 
-// Timers, reminders and routines firing. The server also tells Friday, so she says it out loud.
-const ALERT_TITLE = { timer: "Time's up", reminder: 'Reminder', routine: 'Routine' };
+// Timers, reminders and routines firing. The server also tells Cynox, so she says it out loud.
+const ALERT_TITLE = { timer: "Time's up", reminder: 'Reminder', routine: 'Routine', safety: 'Safety alert' };
 sock.on('alert', (m) => {
   setView('talk');
   $('alertTitle').textContent = ALERT_TITLE[m.kind] || 'Heads up';
   $('alertText').textContent = m.text || m.prompt || '';
   $('alert').hidden = false;
   clearTimeout(alertTimer);
-  if (m.kind !== 'reminder') alertTimer = setTimeout(() => { $('alert').hidden = true; }, 20000);
+  if (m.kind === 'timer' || m.kind === 'routine') alertTimer = setTimeout(() => { $('alert').hidden = true; }, 20000);
 });
 let alertTimer;
 $('btnAlertOk').onclick = () => { $('alert').hidden = true; };
@@ -289,7 +300,7 @@ function briefing() {
 }
 initToday({ onBrief: briefing });
 
-// Morning briefing: asked for by FRIDAY Control (?brief=1) or due today (first open after the set time).
+// Morning briefing: asked for by CYNOX Control (?brief=1) or due today (first open after the set time).
 // Browsers only play sound after a tap, so if audio is still locked, invite a tap instead of talking to no one.
 let briefChecked = false;
 let pendingRoutine = null;
@@ -300,7 +311,7 @@ async function maybeBrief() {
   let due = params.has('brief');
   let routinePrompt = null;
   if (params.has('routine')) {
-    // A routine opened this window (nobody had FRIDAY open when it was due).
+    // A routine opened this window (nobody had CYNOX open when it was due).
     try {
       const r = await fetch(`/api/routines/${encodeURIComponent(params.get('routine'))}/run`, { cache: 'no-store' });
       if (r.ok) routinePrompt = (await r.json()).prompt || null;
@@ -317,7 +328,7 @@ async function maybeBrief() {
   if (unlocked) { routinePrompt ? say(routinePrompt) : briefing(); return; }
   if (routinePrompt) {
     pendingRoutine = routinePrompt;
-    toast('A routine is ready. Tap anywhere and Friday will start.');
+    toast('A routine is ready. Tap anywhere and Cynox will start.');
     addEventListener('pointerdown', () => { if (pendingRoutine) { const p = pendingRoutine; pendingRoutine = null; say(p); } }, { once: true });
     return;
   }
@@ -331,6 +342,38 @@ sock.on('ready', () => setTimeout(maybeBrief, 600));
   stage?.setLevel(state === 'speaking' ? audio.outputLevel : audio.inputLevel);
   requestAnimationFrame(levels);
 })();
+
+// ---------- World (God's Eye View globe, turned on in CYNOX Control → World) ----------
+let world = { enabled: false, globe: false, url: 'http://localhost:4173' };
+async function loadWorld() {
+  try {
+    const r = await fetch('/api/world', { cache: 'no-store' });
+    if (r.ok) world = { ...world, ...(await r.json()) };
+  } catch {}
+  $('btnWorld').hidden = !(world.enabled && world.globe);
+  if (view === 'world' && !(world.enabled && world.globe)) setView('today');
+}
+async function globeUp() {
+  try { await fetch(world.url, { mode: 'no-cors', cache: 'no-store' }); return true; } catch { return false; }
+}
+async function openWorld() {
+  const frame = $('worldFrame');
+  const up = await globeUp();
+  $('worldOff').hidden = up;
+  let iframe = frame.querySelector('iframe');
+  if (up && !iframe) {
+    iframe = document.createElement('iframe');
+    iframe.title = 'World globe';
+    iframe.allow = 'fullscreen';
+    iframe.src = world.url;
+    frame.prepend(iframe);
+  }
+  if (!up && iframe) iframe.remove();
+}
+$('btnWorld').onclick = () => setView(view === 'world' ? 'today' : 'world');
+addEventListener('keydown', (e) => { if (e.key === 'Escape' && view === 'world' && $('confirm').hidden) setView('today'); });
+loadWorld();
+setInterval(loadWorld, 30000);
 
 setState('idle');
 setView('today');

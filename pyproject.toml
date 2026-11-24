@@ -1,6 +1,7 @@
 [project]
 name = "friday"
 version = "0.1.0"
+description = "CYNOX (say it SAI-nox): a voice-first personal assistant for macOS"
 requires-python = ">=3.12"
 dependencies = [
     "dateparser>=1.5.1",
@@ -15,11 +16,14 @@ dependencies = [
     "pytest>=9.2.0",
     "python-dotenv>=1.2.4",
     "pywebview>=6.2.1",
+    "skyfield>=1.55",
     "uvicorn[standard]>=0.54.0",
     "yt-dlp>=2026.10.26",
 ]
 
 [project.scripts]
+cynox = "core.server:main"
+cynox-control = "control.app:main"
 friday = "core.server:main"
 friday-control = "control.app:main"
 

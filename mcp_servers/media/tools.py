@@ -264,7 +264,7 @@ def _radio_search(query: str) -> dict[str, Any] | None:
     for base in _radio_servers():
         try:
             for field in ("name", "tag"):
-                r = httpx.get(f"{base}/json/stations/search", params={**params, field: query}, timeout=HTTP_TIMEOUT, headers={"User-Agent": "FRIDAY/0.1"})
+                r = httpx.get(f"{base}/json/stations/search", params={**params, field: query}, timeout=HTTP_TIMEOUT, headers={"User-Agent": "CYNOX/0.1"})
                 r.raise_for_status()
                 st = pick_station(r.json())
                 if st:

@@ -1,4 +1,4 @@
-"""WebSocket protocol between the browser UI and the FRIDAY server.
+"""WebSocket protocol between the browser UI and the CYNOX server.
 
 Browser -> server
   BINARY: raw PCM16 little-endian mono 16 kHz mic audio.

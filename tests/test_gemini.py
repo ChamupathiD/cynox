@@ -15,7 +15,7 @@ def test_pick_newest_native_audio():
 
 
 def test_build_config(monkeypatch, tmp_path):
-    monkeypatch.setenv("FRIDAY_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("CYNOX_DATA_DIR", str(tmp_path))
     settings.save_settings({"voice": "Aoede"})
     p = GeminiLiveProvider(api_key="fake-key")
     cfg = p.build_config()
@@ -27,7 +27,9 @@ def test_build_config(monkeypatch, tmp_path):
     assert any(t.google_search for t in cfg.tools)
     names = {d.name for t in cfg.tools if t.function_declarations for d in t.function_declarations}
     assert {"open_app", "confirm_action"} <= names
-    assert "FRIDAY" in cfg.system_instruction
+    assert "CYNOX" in cfg.system_instruction
+    assert 'SAI-nox' in cfg.system_instruction and "I'm Cynox" in cfg.system_instruction
+    assert "Sign ox" in cfg.system_instruction
 
 
 def test_live_client_uses_v1beta():
@@ -115,10 +117,12 @@ def test_build_config_language_and_silence(monkeypatch, tmp_path):
     from core import settings as sm
     from voice import gemini_live as g
 
-    monkeypatch.setenv("FRIDAY_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("CYNOX_DATA_DIR", str(tmp_path))
     cfg = g.GeminiLiveProvider("x" * 39).build_config()
     assert cfg.input_audio_transcription.language_codes == ["en-US"]
-    assert "Friday" in cfg.input_audio_transcription.adaptation_phrases
+    phrases = cfg.input_audio_transcription.adaptation_phrases
+    assert "Cynox" in phrases and "Hey Cynox" in phrases and "Sainox" in phrases and "Cyno" in phrases
+    assert "Friday" not in phrases
     assert cfg.speech_config.language_code == "en-US"
     assert cfg.realtime_input_config.automatic_activity_detection.silence_duration_ms == 700
     sm.save_settings({"english_only": False, "languages": ["en-US", "si-LK"], "end_silence_ms": 1200})
@@ -140,7 +144,7 @@ def test_settings_validation_languages_and_silence(monkeypatch, tmp_path):
     import pytest
     from core import settings as sm
 
-    monkeypatch.setenv("FRIDAY_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("CYNOX_DATA_DIR", str(tmp_path))
     assert sm.save_settings({"languages": ["en-GB"], "end_silence_ms": 900})["languages"] == ["en-GB"]
     for bad in ({"languages": []}, {"languages": ["english"]}, {"languages": ["en-US"] * 5}, {"languages": "en-US"},
                 {"end_silence_ms": 100}, {"end_silence_ms": 5000}, {"end_silence_ms": True}, {"english_only": "yes"}):
@@ -152,7 +156,7 @@ def test_language_code_rejection_retries_once_without_it(monkeypatch, tmp_path):
     import asyncio
     from voice import gemini_live as g
 
-    monkeypatch.setenv("FRIDAY_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("CYNOX_DATA_DIR", str(tmp_path))
     p = g.GeminiLiveProvider("x" * 39, model=g.KNOWN_LIVE_MODELS[0])
     seen = []
 

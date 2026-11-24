@@ -1,4 +1,4 @@
-"""Ready-made plug-in presets for the FRIDAY plug-in hub (all ship disabled).
+"""Ready-made plug-in presets for the CYNOX plug-in hub (all ship disabled).
 
 Every package version is pinned: never @latest. Versions were checked against the npm / PyPI
 registries on 2026-11-21. Real presets are NOT launched by the tests.
@@ -14,6 +14,8 @@ playwright  Microsoft `@playwright/mcp` 0.0.86 (npx). First run downloads a brow
 filesystem  `@modelcontextprotocol/server-filesystem` 2.4.0 (npx), limited to the three folders below.
 telegram    `@overpod/mcp-telegram` 1.47.1 (npx, GramJS/MTProto user account, pushed Nov 2026). Get
             api_id/api_hash at my.telegram.org, then log in once with the QR flow (see description).
+world       God's Eye View (bilawalsidhu/gods-eye-view, MIT) run from the user's own local install managed by
+            control/world_app.py; node stdio server at <install>/server/mcp/stdio.js, reads the dev server on :4173.
 gmail       `@mcp-z/mcp-gmail` 2.5.3 (npx, actively maintained; the popular GongRzhe server is archived,
             shinzolabs/gmail-mcp has not been touched since Nov 2025). Needs your own Google Cloud OAuth client.
 
@@ -24,6 +26,8 @@ from __future__ import annotations
 
 from pathlib import Path
 from typing import Any
+
+from core.env import env
 
 # Used when a server's `confirm` is null (custom servers): anything that sends, changes or removes.
 DEFAULT_CONFIRM: list[str] = [
@@ -37,9 +41,34 @@ def _home() -> Path:
     return Path.home()
 
 
+def world_dir() -> Path:
+    """Where Control installs God's Eye View (override with CYNOX_WORLD_DIR)."""
+    override = env("WORLD_DIR")
+    return Path(override).expanduser() if override else _home() / "Library" / "Application Support" / "CYNOX" / "gods-eye-view"
+
+
+WORLD_API_BASE = "http://localhost:4173"
+# Filled from the real server's tools/list (see tests); read-only queries plus the one globe action.
+WORLD_INCLUDE: list[str] = []
+
+
 def make_presets() -> dict[str, dict[str, Any]]:
     h = _home()
     return {
+        "world": {
+            "command": "node",
+            "args": [str(world_dir() / "server" / "mcp" / "stdio.js"), "--api-base", WORLD_API_BASE],
+            "env": {},
+            "enabled": False,
+            "preset": "world",
+            "description": (
+                "God's Eye View globe: fly to places, toggle layers (flights, satellites, ships, quakes, "
+                "weather, cameras), track aircraft, visual modes. Needs the World globe installed and running "
+                "from CYNOX Control; it only changes the globe and never sends anything out."
+            ),
+            "include": list(WORLD_INCLUDE),
+            "confirm": [],
+        },
         "apple": {
             "command": "uvx",
             "args": ["apple-tools-mcp@1.1.7"],

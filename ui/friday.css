@@ -1,4 +1,4 @@
-/* FRIDAY main window. The look follows Cyno Brain's chest screen: a living scene up top,
+/* CYNOX main window. The look follows Cyno Brain's chest screen: a living scene up top,
    minimal glass, one large spoken line. Colours come from theme.css. */
 :root { --spring: cubic-bezier(0.2, 0.9, 0.25, 1.05); --ease: cubic-bezier(0.22, 1, 0.36, 1); }
 body {
@@ -66,7 +66,7 @@ body.theme-night .glass { box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08); }
   background: var(--glass); border: 1px solid var(--glass-edge); backdrop-filter: blur(24px); -webkit-backdrop-filter: blur(24px);
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis; animation: rise-in 0.45s var(--spring) both; }
 
-/* What Friday did: small receipts that line up under the words. */
+/* What Cynox did: small receipts that line up under the words. */
 .acts { list-style: none; display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; min-height: 32px; margin: 18px 0 0; }
 .act { display: inline-flex; align-items: center; gap: 7px; height: 30px; padding: 0 12px 0 10px; border-radius: 999px; font-size: 12.5px; color: var(--muted);
   background: var(--glass); border: 1px solid var(--glass-edge); backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px); animation: rise-in 0.5s var(--spring) both; }
@@ -142,3 +142,16 @@ body.compact .dock { margin-top: 8px; }
 .alert p { font-size: 17px; margin-top: 2px; }
 .alert button { height: 38px; padding: 0 16px; border-radius: 999px; font-size: 14px; font-weight: 500; flex: none; }
 @keyframes ring { 20% { transform: rotate(14deg); } 40% { transform: rotate(-12deg); } 60% { transform: rotate(8deg); } 80% { transform: rotate(-4deg); } }
+
+/* World: God's Eye View globe in its own view */
+.view-world { display: none; }
+body.view-world .view-world { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 6px; margin-top: 14px; }
+body.view-world .view-today, body.view-world .home, body.view-world .talk, body.view-world .acts, body.view-world .space { display: none !important; }
+body.view-world #stage, body.view-world #brain { opacity: 0 !important; }
+.world-frame { position: relative; flex: 1; min-height: 0; border-radius: 22px; overflow: hidden; border: 1px solid var(--glass-edge); background: #05030a; }
+.world-frame iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
+.world-off { position: absolute; inset: 0; display: grid; place-content: center; text-align: center; gap: 8px; color: var(--text); }
+.world-off h2 { font-size: 24px; font-weight: 300; } .world-off p { color: var(--muted); }
+#btnWorld[aria-pressed="true"] { color: var(--accent); border-color: rgba(var(--accent-rgb), 0.6); }
+.attrib { font-size: 11px; color: var(--muted); }
+body.compact #btnWorld { display: none !important; }

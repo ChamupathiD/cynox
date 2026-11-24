@@ -105,7 +105,7 @@ class Scheduler:
         else:
             text, prompt = item.get("text", ""), None
         log.info("fire %s %s", kind, text)
-        await asyncio.to_thread(notify, "FRIDAY", text)
+        await asyncio.to_thread(notify, "CYNOX", text)
         event: dict[str, Any] = {"type": "alert", "kind": kind, "id": item.get("id"), "text": text}
         if kind == "routine":
             event["prompt"] = prompt

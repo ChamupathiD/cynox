@@ -10,7 +10,7 @@ from mcp_servers.scheduler import store
 
 @tool(
     "set_timer",
-    "Start a countdown timer. FRIDAY speaks up when it is done.",
+    "Start a countdown timer. Cynox speaks up when it is done.",
     {
         "type": "object",
         "properties": {
@@ -39,7 +39,7 @@ def set_timer(minutes: float, label: str = "") -> str:
 
 @tool(
     "remind_me",
-    "Set a reminder that FRIDAY will announce at a time. `when` can be natural: 'in 20 minutes', 'at 5pm', 'tomorrow at 9', 'tonight at 8', or ISO.",
+    "Set a reminder that Cynox will announce at a time. `when` can be natural: 'in 20 minutes', 'at 5pm', 'tomorrow at 9', 'tonight at 8', or ISO.",
     {
         "type": "object",
         "properties": {"text": {"type": "string"}, "when": {"type": "string"}},
@@ -103,12 +103,12 @@ def cancel(query_or_id: str) -> str:
 
 @tool(
     "create_routine",
-    "Create a routine: a prompt FRIDAY runs automatically at a time on chosen days.",
+    "Create a routine: a prompt Cynox runs automatically at a time on chosen days.",
     {
         "type": "object",
         "properties": {
             "name": {"type": "string"},
-            "prompt": {"type": "string", "description": "What FRIDAY should do or say when it runs."},
+            "prompt": {"type": "string", "description": "What Cynox should do or say when it runs."},
             "time": {"type": "string", "description": "HH:MM, 24 hour."},
             "days": {
                 "type": "array",

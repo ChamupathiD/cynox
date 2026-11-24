@@ -36,7 +36,7 @@ function permissionBlock(status, kind, label) {
 
 let data = null;
 
-// A tile switched off in FRIDAY Control comes back as {status: "hidden"}.
+// A tile switched off in CYNOX Control comes back as {status: "hidden"}.
 function hide(el, section) { const off = !section || section.status === 'hidden'; el.hidden = off; return off; }
 
 function renderEvents() {
@@ -51,7 +51,8 @@ function renderEvents() {
   html += '<ul class="events">' + items.slice(0, 7).map((e, i) => {
     const start = new Date(e.start).getTime();
     const live = !e.all_day && start <= now;
-    const soon = i === nextIdx ? `<br><span class="soon">${live ? 'happening now' : untilText(start - now)}</span>` : '';
+    const leave = i === nextIdx && !live && e.leave_by ? ` <span class="soon leave">Leave by ${time(e.leave_by)}${e.travel_min ? ` · ${e.travel_min} min` : ''}</span>` : '';
+    const soon = i === nextIdx ? `<br><span class="soon">${live ? 'happening now' : untilText(start - now)}</span>${leave}` : '';
     const sub = [e.location, e.calendar].filter(Boolean).map(esc).join(' · ');
     return `<li class="${i === nextIdx ? 'now' : ''}"><time>${e.all_day ? 'All day' : time(e.start)}</time><div><b>${esc(e.title)}</b><small>${sub}</small>${soon}</div></li>`;
   }).join('') + '</ul>';
@@ -122,10 +123,11 @@ export async function refreshToday() {
     if (!r.ok) throw new Error(r.status);
     data = await r.json();
   } catch {
-    $('headline').textContent = "I can't reach my own brain right now. Is the FRIDAY server running?";
+    $('headline').textContent = "I can't reach my own brain right now. Is the CYNOX server running?";
     return;
   }
   renderHero(); renderEvents(); renderWeather(); renderReminders(); renderInbox(); renderMac();
+  loadRadar();
 }
 
 export function initToday({ onBrief }) {
@@ -140,4 +142,49 @@ export function initToday({ onBrief }) {
   refreshToday();
   setInterval(refreshToday, 60000);
   setInterval(() => data && (renderHero(), renderEvents()), 20000);
+}
+
+// ---------- Rain radar (RainViewer frames over a CARTO basemap; CYNOX Control → World → Rain radar) ----------
+let radarTimer = null, radarKey = '';
+const tileXY = (lat, lon, z) => {
+  const n = 2 ** z, r = (lat * Math.PI) / 180;
+  return [((lon + 180) / 360) * n * 256, ((1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2) * n * 256];
+};
+async function loadRadar() {
+  const el = $('tRadar');
+  let r;
+  try { r = await (await fetch('/api/radar', { cache: 'no-store' })).json(); } catch { r = null; }
+  if (!r || r.status !== 'ok' || !r.frames || !r.frames.length) { el.hidden = true; clearInterval(radarTimer); return; }
+  el.hidden = false;
+  const key = r.frames.map((f) => f.time).join() + r.zoom;
+  if (key === radarKey) return;  // same frames already showing
+  radarKey = key;
+  const box = $('radar'), W = box.clientWidth || 300, H = box.clientHeight || 170, z = r.zoom || 7;
+  const [px, py] = tileXY(r.lat, r.lon, z);
+  const x0 = Math.floor((px - W / 2) / 256), x1 = Math.floor((px + W / 2) / 256);
+  const y0 = Math.floor((py - H / 2) / 256), y1 = Math.floor((py + H / 2) / 256);
+  const night = document.body.classList.contains('theme-night');
+  const layer = (urlFor, cls) => {
+    let h = `<div class="radar-layer ${cls}">`;
+    for (let x = x0; x <= x1; x++) for (let y = y0; y <= y1; y++)
+      h += `<img alt="" draggable="false" src="${urlFor(x, y)}" style="left:${Math.round(x * 256 - (px - W / 2))}px;top:${Math.round(y * 256 - (py - H / 2))}px">`;
+    return h + '</div>';
+  };
+  const base = layer((x, y) => `https://basemaps.cartocdn.com/${night ? 'dark_all' : 'light_all'}/${z}/${x}/${y}.png`, 'base');
+  const tpl = r.tile_template || `${r.host}{path}/256/{z}/{x}/{y}/2/1_1.png`;
+  const frames = r.frames.map((f, i) => layer((x, y) => tpl.replace('{path}', f.path).replace('{z}', z).replace('{x}', x).replace('{y}', y), `frame f${i}`)).join('');
+  box.innerHTML = base + frames + '<span class="radar-you" title="You"></span>';
+  $('radarAttrib').textContent = `${r.attribution || 'Radar: RainViewer'} · Map © OpenStreetMap, © CARTO`;
+  const layers = [...box.querySelectorAll('.frame')];
+  let i = layers.length - 1;
+  const show = () => {
+    layers.forEach((l, k) => l.classList.toggle('on', k === i));
+    $('radarTime').textContent = new Date(r.frames[i].time * 1000).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  };
+  show();
+  clearInterval(radarTimer);
+  if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    let hold = 0;
+    radarTimer = setInterval(() => { if (i === layers.length - 1 && hold++ < 2) return; hold = 0; i = (i + 1) % layers.length; show(); }, 700);
+  }
 }

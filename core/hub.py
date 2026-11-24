@@ -1,4 +1,4 @@
-"""Registry of live FRIDAY websocket sessions: broadcast events and inject text turns."""
+"""Registry of live CYNOX websocket sessions: broadcast events and inject text turns."""
 from __future__ import annotations
 
 import json
@@ -35,7 +35,7 @@ class Hub:
         return sent
 
     async def inject_text(self, text: str) -> int:
-        """Feed a text turn into every active voice session so FRIDAY speaks it. Never raises."""
+        """Feed a text turn into every active voice session so CYNOX speaks it. Never raises."""
         sent = 0
         for provider in list(self.sessions.values()):
             try:

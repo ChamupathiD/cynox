@@ -1,4 +1,4 @@
-/* Copied from Cyno Brain (cyno/web/chest) for FRIDAY; adds a light-theme blend mode.
+/* Copied from Cyno Brain (cyno/web/chest) for CYNOX; adds a light-theme blend mode.
    Cynobot particle stage: one WebGL point cloud that flows between shapes.
 
    No libraries, so it works with no internet. All motion runs in the vertex shader on the
@@ -414,7 +414,7 @@
         frameZoom = Math.max(0.35, Math.min(1.15, height / 0.56));
       },
       burst() { cur.burst = 1; },
-      /** 'normal' for light backgrounds, 'add' for dark ones (FRIDAY). */
+      /** 'normal' for light backgrounds, 'add' for dark ones (CYNOX). */
       setBlend,
       /** Stop or restart drawing (the plain background setting, set in Cyno Control). */
       pause(on) {

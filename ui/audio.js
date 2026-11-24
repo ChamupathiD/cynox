@@ -1,4 +1,4 @@
-// FRIDAY browser audio + socket layer. ES module, no dependencies.
+// CYNOX browser audio + socket layer. ES module, no dependencies.
 // Mic: getUserMedia -> 16 kHz AudioContext (browser resampler) -> AudioWorklet -> PCM16 chunks (~40 ms).
 // Playback: gapless queue of 24 kHz PCM16 chunks.
 
@@ -87,7 +87,7 @@ function chunkRms(int16) {
 
 export class FridayAudio {
   /**
-   * bargeIn: while FRIDAY is speaking, forward mic audio only if it is clearly louder than her own
+   * bargeIn: while CYNOX is speaking, forward mic audio only if it is clearly louder than her own
    * output (or the talk button was just pressed). false = drop all mic audio while she speaks.
    */
   constructor({ onChunk = null, bargeIn = true } = {}) {
@@ -222,7 +222,7 @@ export class FridayAudio {
     this.micOn = true;
   }
 
-  /** Mark an explicit talk-button press: lets the next 1.5 s of mic audio through even while FRIDAY speaks. */
+  /** Mark an explicit talk-button press: lets the next 1.5 s of mic audio through even while CYNOX speaks. */
   noteTalk() { this._talkAt = performance.now(); }
 
   _onMicChunk(buf) {

@@ -8,7 +8,7 @@ from typing import Any
 from core.tools import tool
 from mcp_servers.dashboard import calendar, weather
 
-_PERM = "I can't read your {what} yet. Please allow access in FRIDAY's Today screen."
+_PERM = "I can't read your {what} yet. Please allow access in Cynox's Today screen."
 
 
 def _perm_msg(status: str, what: str) -> str | None:

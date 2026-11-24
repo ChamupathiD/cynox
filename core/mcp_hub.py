@@ -1,4 +1,4 @@
-"""FRIDAY as an MCP client: launch configured stdio MCP servers and expose their tools to the registry.
+"""CYNOX as an MCP client: launch configured stdio MCP servers and expose their tools to the registry.
 
 Each enabled server runs in its own long-lived asyncio task (the stdio/ClientSession context managers
 must be entered and exited from one task). Tools register as "<server>__<tool>" with group
@@ -215,7 +215,7 @@ class Hub:
                     await self._watch(st, session)
         except asyncio.CancelledError:
             raise
-        except BaseException as exc:  # noqa: BLE001 - a plug-in must never take FRIDAY down
+        except BaseException as exc:  # noqa: BLE001 - a plug-in must never take CYNOX down
             if not st.stop.is_set():
                 st.status, st.error = "error", explain(name, exc)
                 log.warning("plug-in %s failed: %s", name, st.error)

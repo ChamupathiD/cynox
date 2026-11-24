@@ -143,7 +143,7 @@ def test_reminder_fires_alert_notification_and_voice(fired, client_session):
         store.save(d)
     out = asyncio.run(_sched(NOW).tick())
     assert [(k, i["id"]) for k, i in out] == [("reminder", "r1")]
-    assert fired["notify"] == [("FRIDAY", "call mum")]
+    assert fired["notify"] == [("CYNOX", "call mum")]
     assert json.loads(ws.send_text.call_args[0][0]) == {"type": "alert", "kind": "reminder", "id": "r1", "text": "call mum"}
     prov.send_text.assert_awaited_once_with("[Reminder due] call mum. Tell the user briefly.")
     assert [r["id"] for r in store.load()["reminders"]] == ["r2"]
@@ -156,7 +156,7 @@ def test_timer_after_sleep_fires_once(fired, client_session):
         d["timers"].append({"id": "t1", "label": "pasta", "fires_at": (NOW - timedelta(hours=3)).isoformat()})
         store.save(d)
     out = asyncio.run(_sched(NOW).tick())
-    assert len(out) == 1 and fired["notify"] == [("FRIDAY", "Your pasta timer is up.")]
+    assert len(out) == 1 and fired["notify"] == [("CYNOX", "Your pasta timer is up.")]
     assert store.load()["timers"] == []
 
 

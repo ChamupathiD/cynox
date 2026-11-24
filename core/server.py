@@ -1,4 +1,4 @@
-"""FRIDAY local server: browser (mic/speaker) <-> voice provider."""
+"""CYNOX local server: browser (mic/speaker) <-> voice provider."""
 from __future__ import annotations
 
 import asyncio
@@ -9,6 +9,7 @@ import os
 from pathlib import Path
 
 from dotenv import load_dotenv
+from core.env import env
 from datetime import datetime
 
 from fastapi import Body, FastAPI, HTTPException, WebSocket, WebSocketDisconnect
@@ -39,7 +40,7 @@ def setup_logging() -> None:
 
 def make_provider() -> VoiceProvider:
     key = os.environ.get("GEMINI_API_KEY", "").strip()
-    voice = settings.load_settings().get("voice") or os.environ.get("FRIDAY_VOICE", "").strip() or "Kore"
+    voice = settings.load_settings().get("voice") or (env("VOICE") or "").strip() or "Kore"
     if key:
         from voice.gemini_live import GeminiLiveProvider
 
@@ -56,7 +57,7 @@ class NoCacheStatic(StaticFiles):
         return resp
 
 
-app = FastAPI(title="FRIDAY")
+app = FastAPI(title="CYNOX")
 
 
 @app.get("/api/today")

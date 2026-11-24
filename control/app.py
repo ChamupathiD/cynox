@@ -1,6 +1,6 @@
-"""FRIDAY Control: a small desktop app to run, watch and configure FRIDAY.
+"""CYNOX Control: a small desktop app to run, watch and configure CYNOX.
 
-    uv run friday-control        (or: python -m control)
+    uv run cynox-control        (or: python -m control)
 
 A native pywebview window showing control/ui.html. Public methods of `Api` are
 callable from the page as window.pywebview.api.<name>(). They never raise:
@@ -33,13 +33,15 @@ from urllib.parse import quote
 import httpx
 import psutil
 
-from control import envfile
+from control import envfile, world_app
+from core.env import env
 
 ROOT = Path(__file__).resolve().parent.parent
 UI = Path(__file__).resolve().parent / "ui.html"
 PORT = 8765
 BASE_URL = f"http://127.0.0.1:{PORT}/"
-LOGIN_LABEL = "com.friday.server"
+LOGIN_LABEL = "com.cynox.server"
+OLD_LOGIN_LABEL = "com.friday.server"
 
 VOICES: dict[str, str] = {
     "Kore": "firm, confident",
@@ -89,7 +91,7 @@ DEFAULTS: dict[str, Any] = {
 
 
 def data_dir() -> Path:
-    d = Path(os.environ.get("FRIDAY_DATA_DIR") or ROOT / "data")
+    d = Path(env("DATA_DIR") or ROOT / "data")
     d.mkdir(parents=True, exist_ok=True)
     return d
 
@@ -110,12 +112,12 @@ def explain_failure(code: int, tail: list[str]) -> str:
     text = "\n".join(tail)
     m = re.search(r"No module named '([\w.]+)'", text)
     if m:
-        return f"A Python package is missing ({m.group(1).split('.')[0]}); run uv sync, then start FRIDAY again."
+        return f"A Python package is missing ({m.group(1).split('.')[0]}); run uv sync, then start Cynox again."
     if re.search(r"address already in use|Errno 48|Errno 98", text, re.I):
-        return "Another program is already using port 8765; close it or stop the other FRIDAY."
+        return "Another program is already using port 8765; close it or stop the other Cynox."
     last = next((x for x in reversed(tail) if re.search(r"Error|Exception|error:", x)), tail[-1] if tail else "")
     last = re.sub(r"^\S*\s*(INFO|ERROR|WARNING|CRITICAL):\s*", "", last.strip())[:160]
-    return last if last else f"FRIDAY stopped unexpectedly (exit code {code})."
+    return last if last else f"Cynox stopped unexpectedly (exit code {code})."
 
 
 def label_for(rec: dict) -> str:
@@ -165,10 +167,22 @@ def launch_agent_path() -> Path:
     return Path.home() / "Library" / "LaunchAgents" / f"{LOGIN_LABEL}.plist"
 
 
+def old_launch_agent_path() -> Path:
+    return Path.home() / "Library" / "LaunchAgents" / f"{OLD_LOGIN_LABEL}.plist"
+
+
+def _remove_old_launch_agent(domain: str) -> None:
+    """Migration: drop the pre-rename com.friday.server agent so two copies never start at login."""
+    old = old_launch_agent_path()
+    if old.exists():
+        subprocess.run(["launchctl", "bootout", domain, str(old)], capture_output=True, check=False)
+        old.unlink(missing_ok=True)
+
+
 def build_launch_agent(root: Path, uv: str) -> dict:
     return {
         "Label": LOGIN_LABEL,
-        "ProgramArguments": [uv, "run", "--project", str(root), "friday"],
+        "ProgramArguments": [uv, "run", "--project", str(root), "cynox"],
         "WorkingDirectory": str(root),
         "RunAtLoad": True,
         "StandardOutPath": str(root / "data" / "friday-login.log"),
@@ -180,17 +194,18 @@ def set_login_item(enabled: bool) -> None:
     """Install or remove the launch agent. Raises RuntimeError with a plain sentence."""
     path = launch_agent_path()
     domain = f"gui/{os.getuid()}"
+    _remove_old_launch_agent(domain)
     if enabled:
         uv = shutil.which("uv")
         if not uv:
-            raise RuntimeError("Couldn't find uv on this Mac, so FRIDAY can't start at login.")
+            raise RuntimeError("Couldn't find uv on this Mac, so Cynox can't start at login.")
         path.parent.mkdir(parents=True, exist_ok=True)
         (ROOT / "data").mkdir(parents=True, exist_ok=True)
         subprocess.run(["launchctl", "bootout", domain, str(path)], capture_output=True, check=False)
         path.write_bytes(plistlib.dumps(build_launch_agent(ROOT, uv)))
         r = subprocess.run(["launchctl", "bootstrap", domain, str(path)], capture_output=True, check=False)
         if getattr(r, "returncode", 0) not in (0, None):
-            raise RuntimeError("Couldn't register FRIDAY to start at login.")
+            raise RuntimeError("Couldn't register Cynox to start at login.")
     else:
         subprocess.run(["launchctl", "bootout", domain, str(path)], capture_output=True, check=False)
         path.unlink(missing_ok=True)
@@ -223,6 +238,8 @@ class Api:
         self._stopping = False
         self._last_error: str | None = None
         self._models_cache: tuple[float, list[str]] | None = None
+        self._world = world_app.WorldApp()
+        self._world.on_installed = self._world_sync
         psutil.cpu_percent(None)
 
     # -- internals --
@@ -271,7 +288,7 @@ class Api:
         except Exception:  # noqa: BLE001
             pass
         code = proc.wait()
-        self._log(f"--- FRIDAY exited (code {code}) ---")
+        self._log(f"--- Cynox exited (code {code}) ---")
         if code != 0 and not self._stopping and proc is self._proc:
             self._last_error = explain_failure(code, list(tail))
 
@@ -279,7 +296,7 @@ class Api:
         env = dict(os.environ)
         env["PYTHONUNBUFFERED"] = "1"
         uv = shutil.which("uv")
-        cmd = [uv, "run", "friday"] if uv else [sys.executable, "-m", "core.server"]
+        cmd = [uv, "run", "cynox"] if uv else [sys.executable, "-m", "core.server"]
         return subprocess.Popen(
             cmd, cwd=str(ROOT), env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
             text=True, bufsize=1, start_new_session=True,
@@ -305,6 +322,7 @@ class Api:
 
     def shutdown(self) -> None:
         """Called when the window closes: stop the server only if we started it."""
+        self._world.shutdown()
         if self._child_alive():
             self._stopping = True
             self._stop_pid(self._proc.pid, group=True)  # type: ignore[union-attr]
@@ -339,15 +357,17 @@ class Api:
             return self.status()
         self._last_error = None
         self._stopping = False
+        self._world_auto_start()
         self._proc = self._spawn()
         self._started_at = time.time()
-        self._log("--- starting FRIDAY ---")
+        self._log("--- starting Cynox ---")
         threading.Thread(target=self._pump, args=(self._proc,), daemon=True).start()
         time.sleep(0.4)
         return self.status()
 
     @api_safe
     def stop(self) -> dict:
+        self._world_auto_stop()
         if self._child_alive():
             self._stopping = True
             self._stop_pid(self._proc.pid, group=True)  # type: ignore[union-attr]
@@ -356,7 +376,7 @@ class Api:
             if stats is not None:
                 pid = self._server_pid(stats)
                 if pid is None:
-                    return {**self.status(), "ok": False, "error": "FRIDAY was started elsewhere and I can't tell which process it is."}
+                    return {**self.status(), "ok": False, "error": "Cynox was started elsewhere and I can't tell which process it is."}
                 self._stopping = True
                 self._stop_pid(pid, group=False)
         self._last_error = None
@@ -387,7 +407,7 @@ class Api:
         if not (self._child_alive() or self._fetch_stats() is not None):
             self.start()
         if not self._wait_up():
-            return {"ok": False, "error": self._last_error or "FRIDAY didn't start in time."}
+            return {"ok": False, "error": self._last_error or "Cynox didn't start in time."}
         subprocess.Popen(["open", BASE_URL + ("?brief=1" if brief else "")])
         return {"ok": True}
 
@@ -436,7 +456,7 @@ class Api:
         elif running:
             gem = {"status": "ok", "detail": "Connected"}
         else:
-            gem = {"status": "stopped", "detail": "Key saved; FRIDAY is stopped"}
+            gem = {"status": "stopped", "detail": "Key saved; Cynox is stopped"}
 
         def perm(kind: str) -> dict:
             try:
@@ -534,6 +554,8 @@ class Api:
         if bool(before.get("start_at_login")) != bool(after.get("start_at_login")):
             set_login_item(bool(after["start_at_login"]))
         self._settings_path().write_text(json.dumps(merged, indent=2), encoding="utf-8")
+        if "world" in patch:
+            self._world_sync()
         running = self._child_alive() or self._fetch_stats() is not None
         changed = before.get("voice") != after.get("voice") or before.get("model") != after.get("model") or any(before.get(k) != after.get(k) for k in ("languages", "english_only", "end_silence_ms"))
         return {"settings": after, "restart_needed": bool(running and changed)}
@@ -602,7 +624,7 @@ class Api:
         if not key:
             return {"ok": False, "error": "Couldn't preview that voice: add your API key first."}
         name = self.get_settings().get("settings", {}).get("name") or "there"
-        text = f"Hi {name}, I'm Friday. Ready when you are."
+        text = f"Hi {name}, I'm Cynox. Ready when you are."
         box: dict[str, Any] = {}
 
         def work() -> None:
@@ -653,7 +675,7 @@ class Api:
     def logs(self, since: int = 0) -> dict:
         since = int(since or 0)
         if not self._child_alive() and not self._logs and self._fetch_stats() is not None:
-            lines = ["Logs aren't available because FRIDAY was started outside this app."] if since == 0 else []
+            lines = ["Logs aren't available because Cynox was started outside this app."] if since == 0 else []
             return {"lines": lines, "next": since}
         with self._lock:
             rows = [(i, s) for i, s in self._logs if i > since]
@@ -747,10 +769,84 @@ class Api:
         subprocess.Popen(["open", "-R", str(target)] if target.exists() else ["open", str(target.parent)])
         return {"ok": True}
 
+    # -- World globe (God's Eye View) --
+
+    def _world_wanted(self) -> bool:
+        w = self._read_raw_settings().get("world")
+        return isinstance(w, dict) and bool(w.get("enabled")) and bool(w.get("globe"))
+
+    def _world_sync(self) -> None:
+        """Keep the "world" plug-in in step with settings: on only when enabled, globe on and installed."""
+        from core import mcp_config
+
+        want = self._world_wanted() and self._world.installed()
+        cfg = mcp_config.load_config()
+        fresh = mcp_config.default_config()["mcpServers"]["world"]
+        cur = cfg["mcpServers"].get("world")
+        if cur is None:
+            cur = {**fresh, "enabled": False}
+            cfg["mcpServers"]["world"] = cur
+        # the install folder may have moved (CYNOX_WORLD_DIR): the preset's launch command follows it
+        cur["command"], cur["args"] = fresh["command"], fresh["args"]
+        if not cur.get("include"):
+            cur["include"] = fresh["include"]
+        mcp_config.save_config(cfg)
+        if bool(cur.get("enabled")) != want:
+            self.set_plugin("world", {"enabled": want})
+
+    def _world_auto_start(self) -> None:
+        try:
+            self._world_sync()
+            if self._world_wanted() and self._world.installed():
+                self._world.start()
+        except Exception as exc:  # noqa: BLE001
+            self._world._log(f"Couldn't start the globe: {exc}")
+
+    def _world_auto_stop(self) -> None:
+        try:
+            self._world.shutdown()
+        except Exception:  # noqa: BLE001
+            pass
+
+    @api_safe
+    def world_status(self) -> dict:
+        return self._world.status()
+
+    @api_safe
+    def world_install(self) -> dict:
+        return self._world.install()
+
+    @api_safe
+    def world_start(self) -> dict:
+        try:
+            st = self._world.start()
+        except world_app.WorldError as exc:
+            return {"ok": False, "error": str(exc)}
+        return st
+
+    @api_safe
+    def world_stop(self) -> dict:
+        try:
+            return self._world.stop()
+        except world_app.WorldError as exc:
+            return {"ok": False, "error": str(exc)}
+
+    @api_safe
+    def world_update(self) -> dict:
+        """Moves the pin to upstream's latest commit. The UI asks the user first."""
+        try:
+            return self._world.update()
+        except world_app.WorldError as exc:
+            return {"ok": False, "error": str(exc)}
+
+    @api_safe
+    def world_logs(self, since: int = 0) -> dict:
+        return self._world.logs(since)
+
     # -- plug-ins (MCP hub): proxied to the running server, otherwise edits data/mcp.json directly --
 
     def _plugin_proxy(self, method: str, path: str = "", body: Any = None) -> Any:
-        """The server's JSON answer, or None when FRIDAY isn't running. HTTP errors become {"ok": False, ...}."""
+        """The server's JSON answer, or None when Cynox isn't running. HTTP errors become {"ok": False, ...}."""
         if self._fetch_stats() is None:
             return None
         r = httpx.request(method, f"{BASE_URL}api/plugins{path}", json=body, timeout=45)
@@ -759,7 +855,7 @@ class Api:
                 detail = r.json().get("detail")
             except ValueError:
                 detail = None
-            return {"ok": False, "error": str(detail or "FRIDAY couldn't do that.")}
+            return {"ok": False, "error": str(detail or "Cynox couldn't do that.")}
         return r.json()
 
     @api_safe
@@ -817,7 +913,7 @@ def main() -> None:
 
     api = Api()
     window = webview.create_window(
-        "FRIDAY Control",
+        "CYNOX Control",
         url=str(UI),
         js_api=api,
         width=1100,
