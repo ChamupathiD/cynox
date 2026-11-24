@@ -86,6 +86,15 @@ DEFAULTS: dict[str, Any] = {
     "theme": "night",
 }
 
+# One source of truth: the server's defaults (core/settings.py) win, so new settings such as the
+# World block appear in Control without a second copy here. The dict above is only a fallback.
+try:
+    from core.settings import DEFAULTS as _CORE_DEFAULTS
+
+    DEFAULTS = deep_merge(DEFAULTS, _CORE_DEFAULTS) if "deep_merge" in globals() else {**DEFAULTS, **_CORE_DEFAULTS}
+except Exception:  # noqa: BLE001
+    pass
+
 
 # ---------- pure helpers (unit-tested) ----------
 

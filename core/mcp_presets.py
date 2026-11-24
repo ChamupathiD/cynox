@@ -48,8 +48,26 @@ def world_dir() -> Path:
 
 
 WORLD_API_BASE = "http://localhost:4173"
-# Filled from the real server's tools/list (see tests); read-only queries plus the one globe action.
-WORLD_INCLUDE: list[str] = []
+# Names come from the server's real tools/list. show_in_gods_eye_view is the globe controller (area to fly to,
+# layers, visual style, follow an aircraft or satellite, annotations); the rest are read-only queries.
+WORLD_INCLUDE: list[str] = [
+    "show_in_gods_eye_view", "situation_brief", "military_awareness",
+    "aircraft_in_area", "find_aircraft", "get_aircraft_info", "get_aircraft_track",
+    "vessels_in_area", "find_vessel", "get_vessel_track", "find_cctv_cameras",
+]
+# Earlier shipped defaults (they duplicated CYNOX's native World tools). A stored include equal to one of
+# these was never customised, so the hub migrates it to the current default.
+OLD_DEFAULT_INCLUDES: dict[str, list[frozenset[str]]] = {
+    "world": [
+        frozenset([
+            "show_in_gods_eye_view", "situation_brief", "military_awareness",
+            "aircraft_in_area", "find_aircraft", "get_aircraft_info", "get_aircraft_track",
+            "vessels_in_area", "find_vessel", "get_vessel_track",
+            "satellites_overhead", "next_satellite_pass",
+            "get_earthquakes", "get_active_fires", "get_cyclones", "find_cctv_cameras",
+        ]),
+    ],
+}
 
 
 def make_presets() -> dict[str, dict[str, Any]]:

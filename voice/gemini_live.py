@@ -41,13 +41,19 @@ def make_client(api_key: str) -> genai.Client:
     return genai.Client(api_key=api_key, http_options=types.HttpOptions(api_version=LIVE_API_VERSION))
 
 
-def classify_error(exc: BaseException) -> str:
-    """'not_found', 'quota', 'auth', 'unusable' or 'other', from a Live connect/receive failure."""
+def classify_error(exc: BaseException, connected: bool = False) -> str:
+    """'not_found', 'quota', 'auth', 'unusable', 'dropped' or 'other', from a Live connect/receive failure.
+
+    `connected` is True when the failure arrived after the session was established (inside the receive loop).
+    A 1008 / "entity not found" at that point is a transient drop, not proof the model is gone.
+    """
     text = f"{type(exc).__name__} {exc}".lower()
     if is_language_code_error(exc):
         return "other"  # handled by the language_code retry in _run
     if "1007" in text or "must be specified" in text or "invalid argument" in text:
         return "unusable"  # the model rejects CYNOX's setup (e.g. extended-thinking models need a thinking level)
+    if connected and ("1008" in text or "not found" in text or "http 404" in text):
+        return "dropped"
     if "http 404" in text or "not found" in text or "is not supported" in text:
         return "not_found"
     if "quota" in text or "resource_exhausted" in text or "rate limit" in text or "http 429" in text:
@@ -63,7 +69,10 @@ def friendly_error(kind: str, model: str, exc: BaseException) -> str:
         "unusable": f"The model {model} needs settings Cynox doesn't support. Pick another under CYNOX Control → Voice → Model.",
         "quota": "Gemini's free-tier limit for this key is used up for now. It resets later, or use a key from a different Google project.",
         "auth": "Gemini didn't accept the API key. Check it under CYNOX Control → Voice.",
+        "dropped": "The connection to Gemini keeps dropping. Still trying to reconnect.",
     }.get(kind, f"Gemini connection problem: {exc}")
+REPLAY_MAX_AGE_S = 60.0  # an unanswered typed question is re-sent after a reconnect only if it is this fresh
+LOST_VOICE_MSG = "Sorry, I lost the connection for a second — could you say that again?"
 THINK_DELAY = 0.9  # seconds of silence after user transcription before showing "thinking"
 
 
@@ -164,6 +173,12 @@ class GeminiLiveProvider(VoiceProvider):
         self._tried: set[str] = set()
         self._no_speech_lang = False  # set after the API rejects speech_config.language_code
         self._pending_texts: list[str] = []
+        # Last typed turn the model hasn't started answering: {"text", "ts", "conn", "replayed"}.
+        self._unanswered: dict[str, Any] | None = None
+        self._conn_id = 0
+        self._voice_pending = False  # user finished speaking (transcription seen) and no answer has started
+        self._apology_due = False
+        self._drops = 0  # consecutive mid-session drops on the current model
         self.client = make_client(api_key)
         self._q: asyncio.Queue[Out | None] = asyncio.Queue()
         self._session: Any = None
@@ -234,6 +249,10 @@ class GeminiLiveProvider(VoiceProvider):
             self._finalize_user()
             self._set_state("thinking")
 
+    def _answer_started(self) -> None:
+        self._unanswered = None
+        self._voice_pending = False
+
     def _finalize_user(self) -> None:
         if self._user_text:
             self._emit(protocol.transcript("user", self._user_text, True))
@@ -270,11 +289,31 @@ class GeminiLiveProvider(VoiceProvider):
         for text in pending:  # already shown to the user when it was queued
             try:
                 await self._session.send_realtime_input(text=text)
+                if self._unanswered and self._unanswered["text"] == text:
+                    self._unanswered["conn"] = self._conn_id
             except Exception as exc:  # noqa: BLE001
                 self._emit(protocol.error(f"send failed: {exc}"))
 
+    async def _replay_unanswered(self) -> None:
+        """Re-send the last typed question once if a previous session dropped before the model answered it."""
+        u = self._unanswered
+        if not u or u["replayed"] or u["conn"] is None or u["conn"] == self._conn_id:
+            return
+        u["replayed"] = True
+        if time.monotonic() - u["ts"] > REPLAY_MAX_AGE_S:
+            self._unanswered = None
+            return
+        log.info("replaying unanswered text turn after reconnect")
+        try:
+            await self._session.send_realtime_input(text=u["text"])
+            self._set_state("thinking")
+        except Exception as exc:  # noqa: BLE001
+            log.debug("replay failed: %s", exc)
+
     async def send_text(self, text: str) -> None:
         s = self._session
+        self._voice_pending = False
+        self._unanswered = {"text": text, "ts": time.monotonic(), "conn": None, "replayed": False}
         if s is None:
             # Still connecting (or switching model): hold it and send as soon as the session is up.
             if len(self._pending_texts) < 5:
@@ -289,6 +328,7 @@ class GeminiLiveProvider(VoiceProvider):
         self._set_state("thinking")
         try:
             await s.send_realtime_input(text=text)
+            self._unanswered["conn"] = self._conn_id
         except Exception as exc:  # noqa: BLE001
             self._emit(protocol.error(f"send failed: {exc}"))
 
@@ -321,11 +361,18 @@ class GeminiLiveProvider(VoiceProvider):
         failures = 0
         while not self._closed:
             got_message = False
+            connected = False
             try:
                 async with self.client.aio.live.connect(model=self.model, config=self.build_config()) as session:
                     log.info("connected (resume=%s)", bool(self._handle))
+                    connected = True
+                    self._conn_id += 1
                     self._session = session
                     await self._flush_pending()
+                    await self._replay_unanswered()
+                    if self._apology_due:
+                        self._apology_due = False
+                        self._emit(protocol.error(LOST_VOICE_MSG))
                     while not self._closed:
                         n = 0
                         async for msg in session.receive():
@@ -334,6 +381,7 @@ class GeminiLiveProvider(VoiceProvider):
                                 mark_model(self.model, "ok")
                             got_message = True
                             failures = 0
+                            self._drops = 0
                             if await self._handle_message(session, msg):
                                 raise _Reconnect
                         if n == 0:
@@ -342,11 +390,15 @@ class GeminiLiveProvider(VoiceProvider):
                 raise
             except _Reconnect:
                 log.info("GoAway received: reconnecting with resumption handle")
+                # A resumed session keeps the conversation, including a question still being answered,
+                # so replaying it would get a second answer.
+                if self._unanswered:
+                    self._unanswered["replayed"] = True
             except Exception as exc:  # noqa: BLE001
                 if self._closed:
                     break
                 failures += 1
-                kind = classify_error(exc)
+                kind = classify_error(exc, connected=connected)
                 if not self._no_speech_lang and not got_message and is_language_code_error(exc):
                     log.warning("speech language_code rejected by %s (%s); retrying without it", self.model, exc)
                     self._no_speech_lang = True
@@ -355,6 +407,16 @@ class GeminiLiveProvider(VoiceProvider):
                 log.warning("live session error (%s) on %s: %s", kind, self.model, exc)
                 if kind in ("not_found", "quota", "unusable"):
                     mark_model(self.model, kind)
+                if kind == "dropped":
+                    # Never mark the model bad; only move off it (for this session) if it drops twice in a row.
+                    self._drops += 1
+                    if self._drops >= 2 and not self._pinned:
+                        self._tried.add(self.model)
+                        nxt = next((m for m in auto_candidates(_listed[1] if _listed else []) if m not in self._tried), None)
+                        if nxt:
+                            log.info("repeated drops on %s: switching to %s for this session", self.model, nxt)
+                            self.model, self._handle, failures, self._drops = nxt, None, 0, 0
+                            continue
                 if kind in ("not_found", "quota", "unusable") and not self._pinned and not got_message:
                     self._tried.add(self.model)
                     nxt = next((m for m in auto_candidates(_listed[1] if _listed else []) if m not in self._tried), None)
@@ -362,10 +424,14 @@ class GeminiLiveProvider(VoiceProvider):
                         log.info("switching model %s -> %s", self.model, nxt)
                         self.model, self._handle, failures = nxt, None, 0
                         continue
-                if failures in (1, 5):
+                if failures in ((5,) if kind == "dropped" else (1, 5)):
                     self._emit(protocol.error(friendly_error(kind, self.model, exc)))
             finally:
                 self._session = None
+                if self._voice_pending and not self._closed:
+                    # Audio can't be replayed: apologise once the connection is back.
+                    self._voice_pending = False
+                    self._apology_due = True
             if self._closed:
                 break
             self._set_state("idle")
@@ -384,6 +450,7 @@ class GeminiLiveProvider(VoiceProvider):
 
         if msg.tool_call and msg.tool_call.function_calls:
             self._cancel_think()
+            self._answer_started()
             self._finalize_user()
             self._set_state("thinking")
             t = asyncio.create_task(self._run_tools(session, msg.tool_call.function_calls))
@@ -404,6 +471,8 @@ class GeminiLiveProvider(VoiceProvider):
             if self._dropping:
                 self._dropping = False
             self._user_text += sc.input_transcription.text
+            self._voice_pending = True
+            self._unanswered = None  # a newer (spoken) turn supersedes the typed one
             stats.user_speech()
             self._emit(protocol.transcript("user", self._user_text, False))
             self._set_state("listening")
@@ -412,12 +481,16 @@ class GeminiLiveProvider(VoiceProvider):
         if sc.model_turn and sc.model_turn.parts:
             for part in sc.model_turn.parts:
                 data = part.inline_data.data if part.inline_data else None
+                if data:
+                    self._answer_started()
                 if data and not self._dropping:
                     self._cancel_think()
                     self._finalize_user()
                     self._set_state("speaking")
                     self._emit(data)
 
+        if sc.output_transcription and sc.output_transcription.text:
+            self._answer_started()
         if sc.output_transcription and sc.output_transcription.text and not self._dropping:
             self._cancel_think()
             self._finalize_user()
@@ -425,6 +498,7 @@ class GeminiLiveProvider(VoiceProvider):
             self._emit(protocol.transcript("friday", self._friday_text, False))
 
         if sc.turn_complete:
+            self._answer_started()
             self._cancel_think()
             self._dropping = False
             self._finalize_user()

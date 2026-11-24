@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import time
+from collections.abc import Awaitable, Callable
 from datetime import datetime, timedelta
 from typing import Any
 
@@ -57,6 +59,32 @@ class Scheduler:
     def __init__(self, clock=store.now) -> None:
         self.clock = clock
         self._task: asyncio.Task | None = None
+        self._periodic: dict[str, dict[str, Any]] = {}
+
+    def register_periodic(self, name: str, every_s: float, fn: Callable[[], Awaitable[Any]], first_delay: float = 0) -> None:
+        """Run `fn` every `every_s` seconds as its own task (first run after `first_delay`); re-registering replaces it."""
+        self._periodic[name] = {"every": every_s, "fn": fn, "next": time.monotonic() + first_delay, "task": None}
+
+    def tick_periodic(self, now: float | None = None) -> list[str]:
+        """Start due periodic jobs (never overlapping themselves); returns the names started."""
+        now = time.monotonic() if now is None else now
+        started: list[str] = []
+        for name, job in self._periodic.items():
+            task = job["task"]
+            if now < job["next"] or (task is not None and not task.done()):
+                continue
+            job["next"] = now + job["every"]
+            job["task"] = asyncio.create_task(self._run_job(name, job["fn"]))
+            started.append(name)
+        return started
+
+    async def _run_job(self, name: str, fn: Callable[[], Awaitable[Any]]) -> None:
+        try:
+            await fn()
+        except asyncio.CancelledError:
+            raise
+        except Exception:  # noqa: BLE001
+            log.exception("periodic job %s failed", name)
 
     async def tick(self) -> list[tuple[str, dict[str, Any]]]:
         """Run one pass; returns the (kind, item) pairs that fired."""
@@ -115,6 +143,9 @@ class Scheduler:
                 await hub.inject_text(prompt or "")
             else:
                 await asyncio.to_thread(open_url, f"{APP_URL}?routine={item.get('id')}")
+        elif kind == "safety":
+            if hub.count:
+                await hub.inject_text(f"[Safety alert near the user] {text.rstrip('.')}. Tell them briefly and calmly.")
         elif clients or hub.count:
             await hub.inject_text(f"[Reminder due] {text.rstrip('.')}. Tell the user briefly.")
 
@@ -122,6 +153,7 @@ class Scheduler:
         while True:
             try:
                 await self.tick()
+                self.tick_periodic()
             except asyncio.CancelledError:
                 raise
             except Exception:  # noqa: BLE001
@@ -140,6 +172,10 @@ class Scheduler:
             except BaseException:  # noqa: BLE001
                 pass
             self._task = None
+        for job in self._periodic.values():
+            if job["task"] is not None:
+                job["task"].cancel()
+                job["task"] = None
 
 
 scheduler = Scheduler()

@@ -40,6 +40,35 @@ def _address(s: dict[str, Any]) -> str:
     return f"Address the user by their name, {name}."
 
 
+_WORLD_NATIVE = ("what_is_flying_over", "next_passes", "launches_today", "safety_check", "travel_time")
+
+
+def _world_guidance(settings: dict[str, Any]) -> str:
+    """Steer between CYNOX's own World tools and the globe plug-in tools; lists only tools that are enabled."""
+    if not (settings.get("world") or {}).get("enabled"):
+        return ""
+    try:
+        from core.mcp_config import is_enabled
+        from core.tools import tool_enabled
+
+        native = [n for n in _WORLD_NATIVE if tool_enabled(n, settings)]
+        globe = is_enabled("world")
+    except Exception:  # noqa: BLE001 - guidance must never break the prompt
+        return ""
+    parts = []
+    if native:
+        parts.append(
+            "For planes over the user, ISS and satellite passes, rocket launches, safety near the user and travel times, "
+            f"use your own tools ({', '.join(native)})."
+        )
+    if globe:
+        parts.append(
+            "Use the globe tools (names starting world__) to SHOW things on the globe or to look at other places in the world; "
+            "pass places by name in area_place / location_place when you can."
+        )
+    return ("\nWorld: " + " ".join(parts) + "\n") if parts else ""
+
+
 def system_prompt(settings: dict[str, Any] | None = None, now: datetime | None = None) -> str:
     if settings is None:
         from core.settings import load_settings
@@ -81,6 +110,7 @@ Briefing: when asked for a morning briefing, a catch-up or a recap, call get_tod
         "\nMemory: when the user shares a lasting personal fact or preference, offer to remember it with the remember tool, "
         "or just remember it if they asked you to. Never store passwords, financial details or health details.\n"
     )
+    out += _world_guidance(settings)
     try:
         from mcp_servers.memory.store import top_for_prompt
 

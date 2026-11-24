@@ -59,6 +59,11 @@ def label_for(tool: str, args: dict[str, Any] | None) -> str:
             return f'Note "{a["title"]}"'
         if tool == "add_reminder" and a.get("title"):
             return f'Reminder "{a["title"]}"'
+        if tool == "travel_time" and a.get("destination"):
+            return f"Travel time to {str(a['destination']).strip()}"
+        if tool == "next_passes":
+            n = str(a.get("name") or "ISS").strip()
+            return f"{n if n.lower() != 'iss' else 'ISS'} passes"
     except (TypeError, ValueError):
         pass
     fixed = {
@@ -67,6 +72,11 @@ def label_for(tool: str, args: dict[str, Any] | None) -> str:
         "get_events": "Checked your calendar",
         "get_reminders": "Checked your reminders",
         "get_today_overview": "Read your day overview",
+        "what_is_flying_over": "Checked planes overhead",
+        "next_passes": "ISS passes",
+        "launches_today": "Launches today",
+        "safety_check": "Safety check",
+        "travel_time": "Travel time",
     }
     return fixed.get(tool) or tool.replace("_", " ").capitalize()
 

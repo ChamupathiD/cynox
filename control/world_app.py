@@ -72,6 +72,9 @@ def _env() -> dict[str, str]:
         if extra not in parts:
             parts.append(extra)
     e["PATH"] = ":".join(parts)
+    # Upstream's dev tooling pulls puppeteer, which would download a ~200 MB Chrome; the globe doesn't need it.
+    e.setdefault("PUPPETEER_SKIP_DOWNLOAD", "1")
+    e.setdefault("PUPPETEER_SKIP_CHROMIUM_DOWNLOAD", "1")
     return e
 
 

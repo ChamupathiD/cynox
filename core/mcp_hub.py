@@ -22,7 +22,7 @@ from mcp_types import PaginatedRequestParams
 from mcp.shared.exceptions import MCPError
 
 from core import mcp_config
-from core.schema import to_gemini_schema
+from core.schema import flatten_schema, resolve_places, to_gemini_schema, unflatten_args
 from core.settings import data_dir
 from core.tools import PLUGIN_GROUP_PREFIX, ToolRegistry, ToolSpec, registry
 
@@ -64,6 +64,11 @@ def flatten_result(content: list[Any]) -> str:
             parts.append(str(getattr(block, "uri", "[resource link]")))
     text = "\n".join(p for p in parts if p).strip() or "(no output)"
     return text if len(text) <= RESULT_LIMIT else text[:RESULT_LIMIT] + " [truncated]"
+
+
+def _geocode_area(place: str) -> tuple[float, float, str, Any]:
+    from mcp_servers.world.commute import geocode_area  # lazy: only needed when a tool takes place + lat/lon
+    return geocode_area(place)
 
 
 def _leaf(exc: BaseException) -> BaseException:
@@ -263,18 +268,26 @@ class Hub:
             name = sanitize_tool_name(st.name, t.name)
             external = needs_confirm(t.name, patterns)
             desc = f"[{st.name}] {(t.description or t.name).strip()}"
+            schema, mapping = flatten_schema(to_gemini_schema(t.input_schema))
             self.registry.register(ToolSpec(
                 name=name,
                 description=desc[:1000],
-                params_schema=to_gemini_schema(t.input_schema),
+                params_schema=schema,
                 side_effect="external" if external else "local",
-                fn=self._make_caller(st, session, t.name),
+                fn=self._make_caller(st, session, t.name, mapping),
                 group=group,
             ))
             st.tools.append(name)
 
-    def _make_caller(self, st: ServerState, session: ClientSession, tool_name: str):
+    def _make_caller(self, st: ServerState, session: ClientSession, tool_name: str,
+                     mapping: dict[str, dict[str, Any]] | None = None):
         async def call(**args: Any) -> str:
+            if mapping:
+                args, err = unflatten_args(args, mapping)
+                if err:
+                    return err
+                if any("lat" in m.get("schemas", {}) and "place" in m.get("schemas", {}) for m in mapping.values()):
+                    args = await asyncio.to_thread(resolve_places, args, mapping, _geocode_area)
             try:
                 res = await session.call_tool(tool_name, args or None, read_timeout_seconds=self.call_timeout)
             except MCPError as exc:

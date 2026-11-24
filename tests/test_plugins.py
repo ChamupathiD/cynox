@@ -120,6 +120,11 @@ def test_default_config_created_with_pinned_disabled_presets():
     assert set(cfg["mcpServers"]) == {"apple", "playwright", "filesystem", "telegram", "gmail", "world"}
     for name, s in cfg["mcpServers"].items():
         assert s["enabled"] is False and s["preset"] == name
+        if name == "world":  # local globe pinned by git SHA; read-only queries, nothing leaves the machine
+            assert len(s["include"]) <= 12 and s["confirm"] == []
+            assert not {"next_satellite_pass", "satellites_overhead", "get_earthquakes", "get_active_fires",
+                        "get_cyclones", "get_recent_launches"} & set(s["include"])
+            continue
         assert len(s["include"]) <= 12
         assert s["confirm"]
         assert "@latest" not in " ".join(s["args"])
@@ -356,3 +361,161 @@ def test_hub_include_filter_and_bad_command(tmp_path):
 
 def test_global_registry_untouched_by_plugins():
     assert not [n for n in registry.tools if "__" in n]
+
+
+# ---------- flattening, preset migration, persona ----------
+
+from core.schema import flatten_schema, unflatten_args  # noqa: E402
+
+_AREA = {"type": "object", "description": "Where to look.", "properties": {
+    "place": {"type": "string", "description": "A place name."},
+    "lat": {"type": "number"}, "lon": {"type": "number"}, "radius_km": {"type": "number", "description": "Radius."},
+    "bbox": {"type": "array", "items": {"type": "number"}}}}
+
+
+def test_flatten_situation_brief_roundtrip():
+    schema = to_gemini_schema({"type": "object", "properties": {"area": _AREA, "hours": {"type": "integer"}},
+                               "required": ["area"]})
+    flat, mapping = flatten_schema(schema)
+    assert set(flat["properties"]) == {"area_place", "area_lat", "area_lon", "area_radius_km", "area_bbox", "hours"}
+    assert "required" not in flat  # parent was required: no child is
+    assert flat["properties"]["area_place"]["description"].startswith("Where to look")
+    assert flat["properties"]["area_radius_km"]["description"] == "Radius."
+    args, err = unflatten_args({"area_place": "Sri Lanka", "area_lat": None, "area_lon": "", "hours": 2}, mapping)
+    assert err is None and args == {"area": {"place": "Sri Lanka"}, "hours": 2}
+    args, err = unflatten_args({"area_lat": 6.9, "area_lon": 79.8, "area_radius_km": 200}, mapping)
+    assert args == {"area": {"lat": 6.9, "lon": 79.8, "radius_km": 200}}
+    assert unflatten_args({"hours": 1}, mapping)[1] == "Say where: a place name, or lat and lon."
+
+
+def test_flatten_optional_parent_deeper_nesting_and_collision():
+    loc = {"type": "object", "properties": {"place": {"type": "string"}, "lat": {"type": "number"},
+                                            "extra": {"type": "object", "properties": {"x": {"type": "string"}}}}}
+    schema = to_gemini_schema({"type": "object", "properties": {
+        "satellite": {"type": "string"}, "location": loc, "location_place": {"type": "string"}}, "required": ["satellite"]})
+    flat, mapping = flatten_schema(schema)
+    assert flat["required"] == ["satellite"]
+    assert "location_place_2" in flat["properties"] and "location_place" in flat["properties"]
+    assert flat["properties"]["location_extra"]["type"] == "object"  # deeper nesting untouched
+    args, err = unflatten_args({"satellite": "ISS", "location_place_2": "Bangalore", "location_place": "keep"}, mapping)
+    assert err is None and args == {"satellite": "ISS", "location_place": "keep", "location": {"place": "Bangalore"}}
+    args, err = unflatten_args({"satellite": "ISS"}, mapping)  # optional parent, nothing given
+    assert err is None and args == {"satellite": "ISS"}
+
+
+def test_flatten_leaves_flat_schema_alone():
+    schema = to_gemini_schema({"type": "object", "properties": {"destination": {"type": "string"}}, "required": ["destination"]})
+    flat, mapping = flatten_schema(schema)
+    assert flat == schema and mapping == {}
+
+
+def test_world_preset_migration_only_for_untouched_defaults():
+    from core.mcp_presets import OLD_DEFAULT_INCLUDES, WORLD_INCLUDE
+
+    cfg = mcp_config.load_config()
+    cfg["mcpServers"]["world"]["include"] = sorted(OLD_DEFAULT_INCLUDES["world"][0])
+    mcp_config.save_config(cfg)
+    assert mcp_config.load_config()["mcpServers"]["world"]["include"] == WORLD_INCLUDE
+    assert json.loads(mcp_config.config_path().read_text())["mcpServers"]["world"]["include"] == WORLD_INCLUDE
+    custom = ["situation_brief", "satellites_overhead"]
+    mcp_config.update_plugin("world", {"include": custom})
+    assert mcp_config.load_config()["mcpServers"]["world"]["include"] == custom
+
+
+def test_hub_flattened_call_rebuilds_nested(tmp_path, monkeypatch):
+    script = tmp_path / "nested_server.py"
+    script.write_text(textwrap.dedent('''
+        from typing import Optional
+        from pydantic import BaseModel
+        from mcp.server.mcpserver import MCPServer
+        mcp = MCPServer("n")
+        class Area(BaseModel):
+            place: Optional[str] = None
+            lat: Optional[float] = None
+            lon: Optional[float] = None
+        @mcp.tool()
+        def brief(area: Area) -> str:
+            """Brief."""
+            return "got:" + ",".join(f"{k}={v}" for k, v in sorted(area.model_dump(exclude_none=True).items()))
+        mcp.run()
+    '''))
+    cfg = mcp_config.load_config()
+    cfg["mcpServers"]["nest"] = {"command": sys.executable, "args": [str(script)], "env": {}, "enabled": True,
+                                 "include": None, "confirm": [], "description": "t", "preset": None}
+    mcp_config.save_config(cfg)
+
+    import core.mcp_hub as _hub
+
+    def _no_geo(place: str):
+        raise RuntimeError("offline")
+    monkeypatch.setattr(_hub, "_geocode_area", _no_geo)  # place passes through unchanged when geocoding fails
+
+    async def go():
+        reg = ToolRegistry()
+        hub = Hub(reg, init_timeout=30, ping_every=5)
+        try:
+            await hub.start()
+            assert hub.info("nest")[0] == "ok", hub.info("nest")
+            spec = reg.get("nest__brief")
+            assert "area_place" in spec.params_schema["properties"] and "area" not in spec.params_schema["properties"]
+            ok, res = await reg.dispatch_ex("nest__brief", {"area_place": "Colombo", "area_lat": None})
+            assert ok and res == "got:place=Colombo"
+            ok, res = await reg.dispatch_ex("nest__brief", {})
+            assert ok and res == "Say where: a place name, or lat and lon."
+        finally:
+            await hub.stop()
+
+    asyncio.run(go())
+
+
+def test_persona_world_guidance(monkeypatch):
+    from core import persona
+
+    base = {"world": {"enabled": True, "planes": True, "sky": True, "safety": False, "commute": True},
+            "humour": "off", "tools": {}}
+    monkeypatch.setattr(mcp_config, "is_enabled", lambda n: n == "world")
+    text = persona.system_prompt(base)
+    assert "what_is_flying_over" in text and "next_passes" in text and "travel_time" in text
+    assert "safety_check" not in text and "world__" in text and "area_place" in text
+    assert "world__" not in persona.system_prompt({**base, "world": {**base["world"], "enabled": False}})
+
+
+# ---------- place -> lat/lon resolution ----------
+
+from core.schema import resolve_places  # noqa: E402
+
+
+def _area_mapping(maximum: float | None = None):
+    rad: dict = {"type": "number"}
+    if maximum:
+        rad["maximum"] = maximum
+    area = {**_AREA, "properties": {**_AREA["properties"], "radius_km": rad}}
+    return flatten_schema(to_gemini_schema({"type": "object", "properties": {"area": area}}))[1]
+
+
+def test_resolve_place_to_latlon_radius():
+    m = _area_mapping()
+    got = resolve_places({"area": {"place": "Sri Lanka"}}, m, lambda p: (7.0, 80.7, "Sri Lanka", "country"))
+    assert got == {"area": {"lat": 7.0, "lon": 80.7, "radius_km": 400.0}}
+    got = resolve_places({"area": {"place": "Colombo"}}, m, lambda p: (6.9, 79.8, "Colombo", "city"))
+    assert got["area"]["radius_km"] == 60.0
+    got = resolve_places({"area": {"place": "x"}}, m, lambda p: (1, 2, "x", 330.0))
+    assert got["area"]["radius_km"] == 330.0
+    got = resolve_places({"area": {"place": "x"}}, m, lambda p: (1, 2, "x", None))
+    assert got["area"]["radius_km"] == 25.0
+    got = resolve_places({"area": {"place": "x", "radius_km": 5}}, m, lambda p: (1, 2, "x", "country"))
+    assert got["area"] == {"lat": 1.0, "lon": 2.0, "radius_km": 5}
+    got = resolve_places({"area": {"place": "x"}}, _area_mapping(300), lambda p: (1, 2, "x", "country"))
+    assert got["area"]["radius_km"] == 300.0
+
+
+def test_resolve_leaves_explicit_coords_failures_and_other_schemas():
+    m = _area_mapping()
+    boom = lambda p: (_ for _ in ()).throw(RuntimeError("down"))  # noqa: E731
+    explicit = {"area": {"lat": 1, "lon": 2, "place": "x"}}
+    assert resolve_places(explicit, m, boom) == explicit
+    assert resolve_places({"area": {"place": "Kandy"}}, m, boom) == {"area": {"place": "Kandy"}}
+    loc = {"type": "object", "properties": {"place": {"type": "string"}, "country": {"type": "string"}}}
+    m2 = flatten_schema(to_gemini_schema({"type": "object", "properties": {"location": loc}}))[1]
+    a = {"location": {"place": "Kandy"}}
+    assert resolve_places(a, m2, lambda p: (1, 2, "x", "city")) == a

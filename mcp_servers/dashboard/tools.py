@@ -120,6 +120,23 @@ async def get_today_overview() -> str:
         lines.append(_events_text(d["events"], "today"))
     if d["reminders"].get("status") != "hidden":
         lines.append(_reminders_text(d["reminders"]))
+    from core import settings as _settings
+
+    w = _settings.load_settings()["world"]
+    if w["enabled"]:
+        from mcp_servers.world import commute, safety
+
+        if w["commute"] and d["events"].get("status") == "ok":
+            lb = commute.leave_by_line(d["events"])
+            if lb:
+                lines.append(lb)
+        if w["safety"]:
+            try:
+                near = await asyncio.wait_for(asyncio.to_thread(safety.overview_line), 6)
+            except Exception:  # noqa: BLE001
+                near = None
+            if near:
+                lines.append(near)
     b = d["mac"].get("battery") if d["mac"].get("status") == "ok" else None
     if b:
         lines.append(f"Mac battery {b['percent']} percent{', charging' if b['charging'] else ''}.")

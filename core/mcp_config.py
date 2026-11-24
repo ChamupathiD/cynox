@@ -6,13 +6,14 @@ When set through the API they are written to .env and mcp.json keeps a "${NAME}"
 """
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import re
 from pathlib import Path
 from typing import Any
 
-from core.mcp_presets import DEFAULT_CONFIRM, make_presets
+from core.mcp_presets import DEFAULT_CONFIRM, OLD_DEFAULT_INCLUDES, make_presets
 from core.settings import data_dir
 
 MASK = "••••"
@@ -49,12 +50,31 @@ def load_config() -> dict[str, Any]:
     try:
         data = json.loads(p.read_text())
         if isinstance(data, dict) and isinstance(data.get("mcpServers"), dict):
-            return {"mcpServers": {n: _lenient(n, s) for n, s in data["mcpServers"].items() if isinstance(s, dict)}}
+            cfg = {"mcpServers": {n: _lenient(n, s) for n, s in data["mcpServers"].items() if isinstance(s, dict)}}
+            if _migrate_includes(cfg):
+                with contextlib.suppress(OSError):
+                    _write(cfg)
+            return cfg
     except (OSError, ValueError):
         pass
     cfg = default_config()
     _write(cfg)
     return cfg
+
+
+def _migrate_includes(cfg: dict[str, Any]) -> bool:
+    """Replace an untouched OLD preset default include list with the current default. True if anything changed."""
+    changed = False
+    fresh: dict[str, Any] | None = None
+    for name, s in cfg["mcpServers"].items():
+        preset = s.get("preset")
+        olds = OLD_DEFAULT_INCLUDES.get(preset or "")
+        inc = s.get("include")
+        if olds and isinstance(inc, list) and frozenset(inc) in olds:
+            fresh = fresh or make_presets()
+            s["include"] = list(fresh[preset]["include"])
+            changed = True
+    return changed
 
 
 def save_config(cfg: dict[str, Any]) -> None:

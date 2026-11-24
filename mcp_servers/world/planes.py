@@ -7,7 +7,7 @@ from mcp_servers.world import common
 from mcp_servers.world.common import WorldError
 
 POINT_URL = "https://api.adsb.lol/v2/point/{lat}/{lon}/{radius}"
-ROUTE_URL = "https://api.adsb.lol/api/0/routeset"
+ROUTE_URL = "https://vrs-standing-data.adsb.lol/routes/{prefix}/{callsign}.json"  # what adsb.lol's /api/0/route redirects to; /routeset now returns an empty 201
 MAX_NM = 50
 KM_PER_NM = 1.852
 ATTRIBUTION = common.ATTRIBUTIONS["planes"]
@@ -48,19 +48,29 @@ def parse_aircraft(raw: dict[str, Any], lat: float, lon: float, limit: int = 5) 
     return out[:limit]
 
 
-def _attach_routes(planes: list[dict[str, Any]]) -> None:
-    """Best effort: fill origin/destination from adsb.lol routeset. Silent on any failure."""
-    body = {"planes": [{"callsign": p["callsign"], "lat": p["lat"], "lng": p["lon"]} for p in planes if p["callsign"]]}
-    if not body["planes"]:
-        return
+def _route_for(callsign: str) -> dict[str, Any] | None:
+    key = f"route|{callsign}"
+    hit = common.cache_get(key, 3600)
+    if hit is not None:
+        return hit or None
     try:
-        data = common.fetch("POST", ROUTE_URL, json_body=body, ttl=600, empty_ok=True)
+        data = common.fetch("GET", ROUTE_URL.format(prefix=callsign[:2], callsign=callsign), ttl=3600, timeout=6)
     except WorldError:
+        common.cache_put(key, {})  # unknown callsign (404) or offline: don't retry on every refresh
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def _attach_routes(planes: list[dict[str, Any]]) -> None:
+    """Best effort: fill origin/destination from adsb.lol's route data. Silent on any failure."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    todo = [p for p in planes if p["callsign"]]
+    if not todo:
         return
-    rows = data if isinstance(data, list) else (data or {}).get("routes") or []
-    by_call = {str(r.get("callsign", "")).strip(): r for r in rows if isinstance(r, dict)}
-    for p in planes:
-        r = by_call.get(p["callsign"] or "")
+    with ThreadPoolExecutor(max_workers=len(todo)) as pool:
+        routes = list(pool.map(lambda p: _route_for(p["callsign"]), todo))
+    for p, r in zip(todo, routes):
         airports = (r or {}).get("_airports") or []
         if len(airports) >= 2 and all(isinstance(a, dict) for a in airports):
             names = [a.get("location") or a.get("name") for a in (airports[0], airports[-1])]
@@ -76,7 +86,7 @@ def overhead(radius_km: float = 40, limit: int = 5, routes: bool = True) -> dict
     except (TypeError, ValueError):
         radius_km = 40.0
     nm = max(1, min(MAX_NM, round(radius_km / KM_PER_NM)))
-    raw = common.fetch("GET", POINT_URL.format(lat=round(lat, 4), lon=round(lon, 4), radius=nm), ttl=15)
+    raw = common.fetch("GET", POINT_URL.format(lat=round(lat, 4), lon=round(lon, 4), radius=nm), ttl=30)  # keyless limit: 500 requests/day
     planes = parse_aircraft(raw, lat, lon, limit)
     if routes:
         _attach_routes(planes)
@@ -86,7 +96,7 @@ def overhead(radius_km: float = 40, limit: int = 5, routes: bool = True) -> dict
 
 def _describe(p: dict[str, Any]) -> str:
     who = p["callsign"] or p["registration"] or "An aircraft"
-    extra = " ".join(x for x in (p["type"], f"({p['registration']})" if p["registration"] and p["callsign"] else None) if x)
+    extra = ", ".join(x for x in (p["type"], p["registration"] if p["callsign"] else None) if x)
     s = f"{who}{' (' + extra + ')' if extra else ''} is {p['distance_km']:g} km to the {p['direction']}"
     if p["altitude_ft"] is not None:
         s += f" at {p['altitude_ft']:,} feet ({p['altitude_m']:,} metres)"

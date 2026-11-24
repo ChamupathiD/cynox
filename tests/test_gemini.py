@@ -189,3 +189,268 @@ def test_models_that_reject_setup_are_skipped(monkeypatch):
     assert "gemini-3.8-live-extended-thinking" not in g.auto_candidates(listed)
     g.mark_model("gemini-3.8-live", "unusable")
     assert "gemini-3.8-live" not in g.auto_candidates(listed)
+
+
+# ---- drop / replay handling -------------------------------------------------
+def _msg(**kw):
+    from google.genai import types
+    return types.LiveServerMessage(**kw)
+
+
+def _audio_msg():
+    from google.genai import types
+    return _msg(server_content=types.LiveServerContent(model_turn=types.Content(
+        parts=[types.Part(inline_data=types.Blob(data=b"\x00\x01", mime_type="audio/pcm"))])))
+
+
+def _input_tr_msg(text="hello"):
+    from google.genai import types
+    return _msg(server_content=types.LiveServerContent(input_transcription=types.Transcription(text=text)))
+
+
+class _Sess:
+    """Fake live session: records sent text, then plays a script of messages / exceptions."""
+
+    def __init__(self, script, sent, on_connect=None):
+        self.script, self.sent = script, sent
+
+    async def send_realtime_input(self, **kw):
+        if "text" in kw:
+            self.sent.append(kw["text"])
+
+    async def receive(self):
+        for item in self.script:
+            if isinstance(item, BaseException):
+                raise item
+            yield item
+
+
+def _install(p, monkeypatch, scripts, sent, after=None):
+    """Each connect() uses the next script; after the last one connects, close the provider."""
+    seen_models = []
+
+    class Ctx:
+        def __init__(self, model):
+            self.i = len(seen_models)
+            seen_models.append(model)
+
+        async def __aenter__(self):
+            item = scripts[self.i]
+            if self.i >= len(scripts) - 1:  # last connection: close the provider once it has played out
+                item = (list(item) if not isinstance(item, BaseException) else []) + [_Close(p)]
+            if isinstance(item, BaseException):
+                raise item
+            return _Sess(item, sent)
+
+        async def __aexit__(self, *a):
+            return False
+
+    monkeypatch.setattr(p.client.aio.live, "connect", lambda model, config: Ctx(model))
+    monkeypatch.setattr(p, "build_config", lambda: None)
+    monkeypatch.setattr(_aio, "sleep", _fast_sleep)
+    return seen_models
+
+
+import asyncio as _aio
+
+_real_sleep = _aio.sleep
+
+
+async def _fast_sleep(*_a, **_k):
+    await _real_sleep(0)
+
+
+class _Close(Exception):
+    def __init__(self, p):
+        super().__init__("close")
+        p._closed = True
+
+
+def _drain(p):
+    out = []
+    while not p._q.empty():
+        out.append(p._q.get_nowait())
+    return out
+
+
+def _errors(evs):
+    return [e for e in evs if isinstance(e, dict) and e.get("type") == "error"]
+
+
+def _provider(monkeypatch):
+    from voice import gemini_live as g
+    monkeypatch.setattr(g, "_good_model", None)
+    monkeypatch.setattr(g, "_bad_until", {})
+    monkeypatch.setattr(g, "_listed", None)
+    return g.GeminiLiveProvider("x" * 39)
+
+
+def test_classify_mid_session_1008_is_dropped_but_connect_404_is_not_found():
+    from voice.gemini_live import classify_error, friendly_error
+
+    e = Exception("1008 None. Requested entity was not found.")
+    assert classify_error(e, connected=True) == "dropped"
+    assert classify_error(e) == "not_found"
+    assert classify_error(Exception("server rejected WebSocket connection: HTTP 404")) == "not_found"
+    assert "model" not in friendly_error("dropped", "m-x", e).lower() or "gone" not in friendly_error("dropped", "m-x", e)
+    assert "m-x" not in friendly_error("dropped", "m-x", e)
+
+
+def test_text_replayed_once_after_real_drop(monkeypatch):
+    import asyncio
+    p = _provider(monkeypatch)
+    p.model = "gemini-3.1-flash-live-preview"
+    sent: list[str] = []
+    d = Exception("1008 None. Requested entity was not found.")
+    _install(p, monkeypatch, [[d], []], sent)
+
+    async def go():
+        await p.send_text("What's the weather?")  # queued; flushed on the first connect
+        await asyncio.wait_for(p._run(), 5)
+
+    asyncio.run(go())
+    assert sent == ["What's the weather?", "What's the weather?"]  # original + exactly one replay
+
+
+def test_replay_exactly_once(monkeypatch):
+    import asyncio
+    p = _provider(monkeypatch)
+    p.model = "gemini-3.1-flash-live-preview"
+    sent: list[str] = []
+    s1, s2, s3 = _Sess([], sent), _Sess([], sent), _Sess([], sent)
+    p._conn_id = 0
+
+    async def go():
+        p._session = s1
+        p._conn_id = 1
+        await p.send_text("Hi")  # sent on conn 1, unanswered
+        assert sent == ["Hi"]
+        p._session, p._conn_id = s2, 2  # reconnect
+        await p._flush_pending()
+        await p._replay_unanswered()
+        assert sent == ["Hi", "Hi"]
+        p._session, p._conn_id = s3, 3  # another drop before any answer: do not replay twice
+        await p._replay_unanswered()
+        assert sent == ["Hi", "Hi"]
+
+    asyncio.run(go())
+    # no user transcript re-emitted by the replay
+    users = [e for e in _drain(p) if isinstance(e, dict) and e.get("type") == "transcript" and e.get("role") == "user"]
+    assert len(users) == 1
+
+
+def test_no_replay_after_answer_started(monkeypatch):
+    import asyncio
+    p = _provider(monkeypatch)
+    sent: list[str] = []
+
+    async def go():
+        p._session, p._conn_id = _Sess([], sent), 1
+        await p.send_text("Hi")
+        await p._handle_message(p._session, _audio_msg())
+        assert p._unanswered is None
+        p._session, p._conn_id = _Sess([], sent), 2
+        await p._replay_unanswered()
+
+    asyncio.run(go())
+    assert sent == ["Hi"]
+
+
+def test_replay_dropped_if_older_than_60s(monkeypatch):
+    import asyncio
+    p = _provider(monkeypatch)
+    sent: list[str] = []
+
+    async def go():
+        p._session, p._conn_id = _Sess([], sent), 1
+        await p.send_text("Hi")
+        p._unanswered["ts"] -= 61
+        p._session, p._conn_id = _Sess([], sent), 2
+        await p._replay_unanswered()
+
+    asyncio.run(go())
+    assert sent == ["Hi"] and p._unanswered is None
+
+
+def test_queued_text_not_replayed_on_same_connect(monkeypatch):
+    import asyncio
+    p = _provider(monkeypatch)
+    sent: list[str] = []
+
+    async def go():
+        await p.send_text("Queued")  # no session yet
+        p._session, p._conn_id = _Sess([], sent), 1
+        await p._flush_pending()
+        await p._replay_unanswered()
+
+    asyncio.run(go())
+    assert sent == ["Queued"]
+
+
+def test_voice_turn_drop_apologises_and_does_not_replay(monkeypatch):
+    import asyncio
+    p = _provider(monkeypatch)
+    p.model = "gemini-3.1-flash-live-preview"
+    sent: list[str] = []
+    _install(p, monkeypatch, [[_input_tr_msg("what time is it"), Exception("1008 None. Requested entity was not found.")], []], sent)
+    asyncio.run(asyncio.wait_for(p._run(), 5))
+    errs = _errors(_drain(p))
+    assert any("say that again" in str(e) for e in errs)
+    assert sent == []
+
+
+def test_mid_session_1008_does_not_mark_model_bad_and_retries_same_model(monkeypatch):
+    import asyncio
+    from voice import gemini_live as g
+    p = _provider(monkeypatch)
+    m = g.KNOWN_LIVE_MODELS[1]
+    p.model = m
+    sent: list[str] = []
+    seen = _install(p, monkeypatch, [[Exception("1008 None. Requested entity was not found.")], []], sent)
+    asyncio.run(asyncio.wait_for(p._run(), 5))
+    assert seen == [m, m]
+    assert g.model_usable(m)
+    assert not _errors(_drain(p))  # a single recovered drop shows no error
+
+
+def test_two_consecutive_mid_session_drops_switch_model_for_this_session_only(monkeypatch):
+    import asyncio
+    from voice import gemini_live as g
+    p = _provider(monkeypatch)
+    a, b = g.KNOWN_LIVE_MODELS
+    p.model = a
+    d = Exception("1008 None. Requested entity was not found.")
+    seen = _install(p, monkeypatch, [[d], [d], []], [])
+    asyncio.run(asyncio.wait_for(p._run(), 5))
+    assert seen == [a, a, b]
+    assert g.model_usable(a) and g.model_usable(b)
+
+
+def test_connect_time_404_still_marks_model_gone(monkeypatch):
+    import asyncio
+    from voice import gemini_live as g
+    p = _provider(monkeypatch)
+    a = g.KNOWN_LIVE_MODELS[0]
+    p.model = a
+    seen = _install(p, monkeypatch, [Exception("server rejected WebSocket connection: HTTP 404"), []], [])
+    asyncio.run(asyncio.wait_for(p._run(), 5))
+    assert not g.model_usable(a)
+    assert seen[1] == g.KNOWN_LIVE_MODELS[1]
+
+
+def test_goaway_resume_does_not_replay(monkeypatch):
+    """A GoAway reconnect resumes the same conversation, so the question must not be sent twice."""
+    import asyncio
+    from google.genai import types
+    p = _provider(monkeypatch)
+    p.model = "gemini-3.1-flash-live-preview"
+    sent: list[str] = []
+    goaway = _msg(go_away=types.LiveServerGoAway(time_left="1s"))
+    _install(p, monkeypatch, [[goaway], []], sent)
+
+    async def go():
+        await p.send_text("What's the weather?")
+        await asyncio.wait_for(p._run(), 5)
+
+    asyncio.run(go())
+    assert sent == ["What's the weather?"]

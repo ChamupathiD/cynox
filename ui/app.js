@@ -296,7 +296,7 @@ function briefing() {
   const h = new Date().getHours();
   const ask = h < 12 ? 'Give me my morning briefing.' : h < 17 ? 'Catch me up on the rest of my day.' : 'Recap my day and tell me what is on tomorrow.';
   say(ask);
-  if (h < 12) fetch('/api/briefing/played', { method: 'POST' }).catch(() => {});
+  fetch('/api/briefing/played', { method: 'POST' }).catch(() => {});  // once played (any time of day), don't auto-play again today
 }
 initToday({ onBrief: briefing });
 
@@ -348,7 +348,10 @@ let world = { enabled: false, globe: false, url: 'http://localhost:4173' };
 async function loadWorld() {
   try {
     const r = await fetch('/api/world', { cache: 'no-store' });
-    if (r.ok) world = { ...world, ...(await r.json()) };
+    if (r.ok) {
+      const d = await r.json();
+      world = { ...world, ...d, globe: !!(d.enabled && (d.globe ?? (d.features && d.features.globe))) };
+    }
   } catch {}
   $('btnWorld').hidden = !(world.enabled && world.globe);
   if (view === 'world' && !(world.enabled && world.globe)) setView('today');

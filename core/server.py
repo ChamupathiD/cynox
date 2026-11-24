@@ -85,6 +85,8 @@ async def api_get_settings() -> dict:
 async def api_put_settings(body: dict = Body(...)) -> dict:
     # location and briefing bookkeeping are not editable through this endpoint
     body = {k: v for k, v in body.items() if k not in settings.PRIVATE_KEYS}
+    if isinstance(body.get("world"), dict):  # the geocoded home position is derived, not editable
+        body["world"] = {k: v for k, v in body["world"].items() if k not in ("home_lat", "home_lon")}
     try:
         return settings.public(settings.save_settings(body))
     except settings.SettingsError as exc:
@@ -187,6 +189,12 @@ from mcp_servers.scheduler.engine import scheduler  # noqa: E402
 
 app.include_router(memory_router)
 app.include_router(schedule_router)
+
+from mcp_servers.world.api import register_jobs as register_world_jobs  # noqa: E402
+from mcp_servers.world.api import router as world_router  # noqa: E402
+
+app.include_router(world_router)
+register_world_jobs(scheduler)
 
 _prev_lifespan = app.router.lifespan_context
 

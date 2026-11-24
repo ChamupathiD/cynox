@@ -38,6 +38,13 @@ async def today() -> dict[str, Any]:
         section("mac", mac.get_mac),
         asyncio.to_thread(activity.actions_today),
     )
+    if s["world"]["enabled"] and s["world"]["commute"] and ev.get("status") == "ok":
+        from mcp_servers.world import commute  # leave-by for the next located event; never blocks the dashboard for long
+
+        try:
+            ev = await asyncio.wait_for(asyncio.to_thread(commute.annotate_events, ev), 7)
+        except Exception:  # noqa: BLE001
+            pass
     now = datetime.now().astimezone()
     return {
         "now": now.isoformat(),
